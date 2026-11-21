@@ -30,6 +30,7 @@ import (
 	futurespositionprovider "easy-stock/backend/internal/providers/futuresposition"
 	"easy-stock/backend/internal/providers/hotstock"
 	marketoverviewprovider "easy-stock/backend/internal/providers/marketoverview"
+	"easy-stock/backend/internal/providers/mysqldb"
 	"easy-stock/backend/internal/providers/sina"
 	"easy-stock/backend/internal/providers/tencent"
 	"easy-stock/backend/internal/review"
@@ -176,8 +177,34 @@ func NewServer(config any) *Server {
 		}
 		cfg.Realtime = realtimeFallback{primary: sinaClient, fallback: tencentClient}
 	}
+	// 本地 MySQL K 线源：配置了 DSN 且连接可用时成为主源，东财降为 fallback。
+	var mysqlKLine *mysqldb.Client
+	if strings.TrimSpace(cfg.KLineMySQLDSN) != "" {
+		mysqlKLine = mysqldb.NewClient(
+			mysqldb.WithDSN(strings.TrimSpace(cfg.KLineMySQLDSN)),
+			mysqldb.WithLogger(cfg.Logger),
+		)
+		if err := mysqlKLine.Ping(context.Background()); err != nil {
+			cfg.Logger.Printf("mysql kline source unavailable, falling back to eastmoney: %v", err)
+			_ = mysqlKLine.Close()
+			mysqlKLine = nil
+		}
+	}
 	if cfg.KLinePrimary == nil {
-		cfg.KLinePrimary = eastMoneyClient
+		if mysqlKLine != nil {
+			cfg.KLinePrimary = liveTailKLine{
+				primary:      mysqlKLine,
+				realtime:     cfg.Realtime,
+				tradingDates: mysqlKLine.TradingDate,
+				logger:       cfg.Logger,
+			}
+			if cfg.KLineFallback == nil {
+				// 本地库缺失的标的（北交所等）落到东财，东财再失败落新浪。
+				cfg.KLineFallback = newKLineChain(eastMoneyClient, sinaClient)
+			}
+		} else {
+			cfg.KLinePrimary = eastMoneyClient
+		}
 	}
 	if cfg.KLineFallback == nil {
 		cfg.KLineFallback = sinaClient
@@ -390,7 +417,7 @@ func NewServer(config any) *Server {
 	}
 	s := &Server{
 		stockSuggest:            eastMoneyClient,
-		sourceHealth:            newSourceHealthCache(cfg.DuanxianxiaBaseURL, eastMoneyClient, sinaClient, tencentClient, clsClient),
+		sourceHealth:            newSourceHealthCache(cfg.DuanxianxiaBaseURL, eastMoneyClient, sinaClient, tencentClient, clsClient, mysqlKLine),
 		etfUnderlyingFinancials: cfg.ETFUnderlyingFinancials, etfUnderlyingValuation: cfg.ETFUnderlyingValuation,
 		etfDirectionMarket: cfg.ETFDirectionMarket, etfExecution: cfg.ETFExecution, etfProvider: cfg.ETF, etfKLinePrimary: cfg.ETFKLinePrimary, etfKLineFallback: cfg.ETFKLineFallback,
 		mux:                      http.NewServeMux(),
@@ -1053,12 +1080,20 @@ func (s *Server) klineBatch(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) loadKLine(ctx context.Context, symbol string, period string, limit int) ([]foundation.KLine, error) {
 	lines, err := s.kLinePrimary.KLine(ctx, symbol, period, limit)
-	if err == nil {
+	// 空结果同样降级：主源（本地 MySQL）可能没有该标的（如北交所股票），
+	// 与 realtimeFallback/klineChain 的"空 = 失败"语义一致。
+	if err == nil && len(lines) > 0 {
 		return normalizeKLinePeriod(lines, period), nil
+	}
+	if err == nil && ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	lines, err = s.kLineFallback.KLine(ctx, symbol, period, limit)
 	if err != nil {
 		return nil, err
+	}
+	if len(lines) == 0 {
+		return nil, fmt.Errorf("kline data unavailable for %s", symbol)
 	}
 	return normalizeKLinePeriod(lines, period), nil
 }

@@ -217,6 +217,9 @@ type Config struct {
 	SectorFlowSampleStore    *sectorflowsample.Store
 	SectorFlowSampleInterval time.Duration
 	DuanxianxiaBaseURL       string
+	// KLineMySQLDSN 是本地 MySQL K 线源连接串（env A_STOCK_KLINE_MYSQL_DSN）；
+	// 非空且连接可用时作为 KLinePrimary，东财降为 fallback。为空保持默认装配。
+	KLineMySQLDSN            string
 	ReviewHTTP               *http.Client
 	ReviewStore              *review.Store
 	PortfolioStore           *portfolioinspection.Store

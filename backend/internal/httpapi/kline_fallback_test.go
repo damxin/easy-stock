@@ -18,6 +18,45 @@ func (unavailableKLineProvider) KLine(context.Context, string, string, int) ([]f
 	return nil, errors.New("primary kline source unavailable")
 }
 
+type emptyKLineProvider struct{}
+
+// EmptyKLineProvider 模拟本地 MySQL 没有该标的（如北交所股票）：不报错但结果为空。
+func (emptyKLineProvider) KLine(context.Context, string, string, int) ([]foundation.KLine, error) {
+	return nil, nil
+}
+
+// 主源空结果（未报错）同样要降级到 fallback，否则缺票时前端直接拿到空数据。
+func TestKLineEmptyPrimaryFallsBackToSina(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if query.Get("scale") != "240" || query.Get("datalen") != "3" {
+			t.Errorf("unexpected Sina daily request: %s", r.URL)
+			http.Error(w, "invalid daily request", http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`callback([{"day":"2026-11-18","open":"10.50","high":"10.90","low":"10.40","close":"10.72","volume":"700000"},{"day":"2026-11-19","open":"10.72","high":"10.95","low":"10.60","close":"10.82","volume":"650000"},{"day":"2026-11-20","open":"10.80","high":"10.98","low":"10.70","close":"10.87","volume":"760000"}]);`))
+	}))
+	defer upstream.Close()
+	server := NewServer(Config{
+		KLinePrimary:  emptyKLineProvider{},
+		KLineFallback: sina.NewClient(sina.WithKLineBaseURL(upstream.URL)),
+	})
+	recorder := httptest.NewRecorder()
+	server.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/quotes/kline?symbol=830799.BJ&period=day&limit=3", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("empty-primary fallback status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var payload struct {
+		Data []foundation.KLine `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Data) != 3 || payload.Data[len(payload.Data)-1].Close != 10.87 || payload.Data[0].Meta.Source != "sina" {
+		t.Fatalf("unexpected fallback bars: %+v", payload.Data)
+	}
+}
+
 func TestMonthlyKLineFallsBackToSina(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()

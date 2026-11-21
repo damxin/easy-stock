@@ -137,6 +137,7 @@ func main() {
 		SectorFlowSampleDBPath:   sectorFlowSampleDBPath,
 		SectorFlowSampleInterval: sectorFlowSampleInterval(),
 		DuanxianxiaBaseURL:       os.Getenv("A_STOCK_DUANXIANXIA_BASE_URL"),
+		KLineMySQLDSN:            os.Getenv("A_STOCK_KLINE_MYSQL_DSN"),
 		SettingsPath:             settingsPath,
 		AgentGateway:             agentGateway,
 		MasteryLibrary:           masteryLibrary,

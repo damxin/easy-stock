@@ -10,6 +10,7 @@ import (
 	"easy-stock/backend/internal/providers/cls"
 	"easy-stock/backend/internal/providers/duanxianxia"
 	"easy-stock/backend/internal/providers/eastmoney"
+	"easy-stock/backend/internal/providers/mysqldb"
 	"easy-stock/backend/internal/providers/sina"
 	"easy-stock/backend/internal/providers/tencent"
 )
@@ -21,9 +22,9 @@ type sourceHealthCache struct {
 	expires time.Time
 }
 
-func newSourceHealthCache(baseURL string, eastMoney *eastmoney.Client, sinaClient *sina.Client, tencentClient *tencent.Client, clsClient *cls.Client) *sourceHealthCache {
+func newSourceHealthCache(baseURL string, eastMoney *eastmoney.Client, sinaClient *sina.Client, tencentClient *tencent.Client, clsClient *cls.Client, mysqlKLine *mysqldb.Client) *sourceHealthCache {
 	kaipanla := duanxianxia.NewClient(duanxianxia.ClientConfig{BaseURL: baseURL})
-	return &sourceHealthCache{checks: map[string]func(context.Context) error{
+	checks := map[string]func(context.Context) error{
 		"duanxianxia": func(ctx context.Context) error {
 			_, err := kaipanla.FetchLimitUpPool(ctx)
 			return err
@@ -44,7 +45,14 @@ func newSourceHealthCache(baseURL string, eastMoney *eastmoney.Client, sinaClien
 			rows, err := clsClient.LatestNews(ctx, 1)
 			return sourceProbeResult(len(rows), err)
 		},
-	}}
+	}
+	if mysqlKLine != nil {
+		checks["mysql"] = func(ctx context.Context) error {
+			rows, err := mysqlKLine.KLine(ctx, "600519.SH", "day", 2)
+			return sourceProbeResult(len(rows), err)
+		}
+	}
+	return &sourceHealthCache{checks: checks}
 }
 
 func sourceProbeResult(count int, err error) error {
@@ -71,6 +79,14 @@ func (cache *sourceHealthCache) load(ctx context.Context) []foundation.SourceHea
 		{ID: "cls", Name: "财联社", Category: "news,calendar", Enabled: true},
 		{ID: "tradingview", Name: "TradingView", Category: "news", Status: "disabled", Message: "预留数据源，尚未接入"},
 		{ID: "tushare", Name: "Tushare", Category: "basic,daily,index", Status: "disabled", Message: "预留数据源，尚未接入；不参与健康统计"},
+	}
+	// mysql 配置了 DSN 时插在财联社之后；未配置则不出现在清单里。
+	if cache.checks["mysql"] != nil {
+		withMysql := make([]foundation.SourceHealth, 0, len(results)+1)
+		withMysql = append(withMysql, results[:5]...)
+		withMysql = append(withMysql, foundation.SourceHealth{ID: "mysql", Name: "本地 MySQL", Category: "kline", Enabled: true})
+		withMysql = append(withMysql, results[5:]...)
+		results = withMysql
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
