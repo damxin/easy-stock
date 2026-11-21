@@ -92,7 +92,7 @@ export function AIChatWorkspace({ config, refreshKey, initialPrompt, initialAnal
 	const [pendingMessageID, setPendingMessageID] = useState('');
 	const [activityStatus, setActivityStatus] = useState('正在理解问题并组织答案…');
 	const [approvalRequest, setApprovalRequest] = useState<{ description?: string; command?: string; respond: (choice: 'once' | 'session' | 'deny') => void } | null>(null);
-	const [agentRuntime, setAgentRuntime] = useState('hermes');
+	const [agentRuntime, setAgentRuntime] = useState('pi');
 	const [clarifyRequest, setClarifyRequest] = useState<{ request: AgentClarifyRequest; respond: (answer: string) => void } | null>(null);
 	const [clarifyDraft, setClarifyDraft] = useState('');
 	const abortRef = useRef<AbortController | null>(null);
@@ -161,7 +161,7 @@ export function AIChatWorkspace({ config, refreshKey, initialPrompt, initialAnal
 		try {
 			const payload = await requestJSON<{ data: AppSettings }>(config, '/api/v1/settings');
 			const { agent, llm } = payload.data;
-			setAgentRuntime(payload.data.agent_runtime || 'hermes');
+			setAgentRuntime(payload.data.agent_runtime || 'pi');
 			const profiles = payload.data.llm_profiles || [];
 			setLLMProfiles(profiles);
 			setActiveLLMProfileID(payload.data.active_llm_profile_id || profiles[0]?.id || '');
@@ -254,7 +254,7 @@ export function AIChatWorkspace({ config, refreshKey, initialPrompt, initialAnal
 				body: JSON.stringify({ llm: { provider: llmConfig.provider, base_url: llmConfig.base_url, model: nextModel, api_mode: llmConfig.api_mode } }),
 			});
 			const { agent, llm } = payload.data;
-			setAgentRuntime(payload.data.agent_runtime || 'hermes');
+			setAgentRuntime(payload.data.agent_runtime || 'pi');
 			const savedLLM = { provider: llm.provider, base_url: llm.base_url, model: llm.model, api_mode: llm.api_mode };
 			setLLMConfig(savedLLM);
 			setConversations((current) => clearAgentSessionIDs(current));
@@ -356,7 +356,7 @@ export function AIChatWorkspace({ config, refreshKey, initialPrompt, initialAnal
             const { data: latest } = await requestJSON<{data: AppSettings}>(config, '/api/v1/settings');
             if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
             if (!latest.agent.available || !latest.agent.configured) throw new Error(latest.agent.message || '当前引擎不可用');
-            const runtime = latest.agent_runtime || 'hermes';
+            const runtime = latest.agent_runtime || 'pi';
             setAgentRuntime(runtime);
             setLLMConfig(latest.llm);
             setActiveLLMProfileID(latest.active_llm_profile_id);

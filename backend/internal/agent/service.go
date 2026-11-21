@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"easy-stock/backend/internal/appsettings"
@@ -38,6 +39,7 @@ type Service struct {
 	mu sync.RWMutex
 	*HermesRuntime
 	codex      *CodexRuntime
+	pi         *PiRuntime
 	active     string
 	startupErr error
 }
@@ -45,12 +47,14 @@ type Service struct {
 type ServiceConfig struct {
 	Hermes HermesConfig
 	Codex  CodexConfig
+	Pi     PiConfig
 }
 
 func NewService(cfg ServiceConfig) *Service {
 	h := NewHermesRuntime(cfg.Hermes)
 	s := &Service{HermesRuntime: h, active: Hermes}
 	s.codex = NewCodexRuntime(cfg.Codex, h)
+	s.pi = NewPiRuntime(cfg.Pi, h)
 	return s
 }
 
@@ -62,7 +66,7 @@ func (s *Service) ActiveRuntime() string {
 
 func (s *Service) SelectRuntime(id string) error {
 	id = RuntimeID(id)
-	if id != Hermes && id != Codex {
+	if id != Hermes && id != Codex && id != Pi {
 		return fmt.Errorf("不支持的运行引擎: %s", id)
 	}
 	s.mu.Lock()
@@ -73,14 +77,29 @@ func (s *Service) SelectRuntime(id string) error {
 			return errors.New(status.Message)
 		}
 	}
+	if id == Pi {
+		status := s.pi.Status()
+		if !status.Available || !status.Configured {
+			return errors.New(status.Message)
+		}
+	}
 	s.active = id
 	return nil
 }
 
 // RestoreSelection never silently falls back if a saved runtime cannot run.
+// 空值表示用户从未显式选择：此时默认 pi（本机可用时），否则 hermes。
 func (s *Service) RestoreSelection(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if strings.TrimSpace(id) == "" {
+		if s.pi != nil && s.pi.Status().Available {
+			s.active = Pi
+			return
+		}
+		s.active = Hermes
+		return
+	}
 	s.active = RuntimeID(id)
 }
 
@@ -110,6 +129,9 @@ func (s *Service) activeStatus() Status {
 	if s.active == Codex {
 		return s.codex.Status()
 	}
+	if s.active == Pi {
+		return s.pi.Status()
+	}
 	if s.active != Hermes {
 		return Status{Runtime: s.active, Message: "不支持的运行引擎"}
 	}
@@ -119,11 +141,11 @@ func (s *Service) activeStatus() Status {
 func (s *Service) RuntimeStatuses() map[string]Status {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return map[string]Status{Hermes: s.HermesRuntime.Status(), Codex: s.codex.Status()}
+	return map[string]Status{Hermes: s.HermesRuntime.Status(), Codex: s.codex.Status(), Pi: s.pi.Status()}
 }
 
 func (s *Service) ValidateSelection(id string, cfg appsettings.LLM) error {
-	if RuntimeID(id) != Hermes && RuntimeID(id) != Codex {
+	if RuntimeID(id) != Hermes && RuntimeID(id) != Codex && RuntimeID(id) != Pi {
 		return errors.New("不支持的运行引擎")
 	}
 	if RuntimeID(id) == Codex {
@@ -132,6 +154,11 @@ func (s *Service) ValidateSelection(id string, cfg appsettings.LLM) error {
 		}
 		if !s.codex.Status().Available {
 			return errors.New("Codex 运行时不可用，请检查安装包")
+		}
+	}
+	if RuntimeID(id) == Pi {
+		if !s.pi.Status().Available {
+			return errors.New("pi 运行时不可用，请检查安装")
 		}
 	}
 	return nil
@@ -203,6 +230,9 @@ func (s *Service) StartWithRevision(ctx context.Context, expected string) (Proce
 	if s.active == Codex {
 		return s.codex.Start(ctx)
 	}
+	if s.active == Pi {
+		return s.pi.Start(ctx)
+	}
 	if s.active != Hermes {
 		return nil, errors.New("不支持的运行引擎")
 	}
@@ -227,6 +257,7 @@ type taskBinding struct {
 	runtime  string
 	hermes   *HermesRuntime
 	codex    *CodexRuntime
+	pi       *PiRuntime
 	identity string
 	status   Status
 	effort   string
@@ -286,7 +317,8 @@ func (s *Service) BindTask(ctx context.Context) (context.Context, func(), error)
 		return ctx, func() {}, err
 	}
 	c := NewCodexRuntime(s.codex.config, h)
-	b := &taskBinding{owner: s, runtime: s.active, hermes: h, codex: c, identity: ModelIdentity(s.active, cfg), status: s.activeStatus(), effort: storedReasoningEffort(config)}
+	p := NewPiRuntime(s.pi.config, h)
+	b := &taskBinding{owner: s, runtime: s.active, hermes: h, codex: c, pi: p, identity: ModelIdentity(s.active, cfg), status: s.activeStatus(), effort: storedReasoningEffort(config)}
 	return context.WithValue(ctx, bindingKey{}, b), cleanup, nil
 }
 
@@ -300,6 +332,8 @@ func (s *Service) PromptWithOptions(ctx context.Context, prompt string, options 
 	var result PromptResult
 	if b.runtime == Codex {
 		result, err = b.codex.PromptWithOptions(bound, prompt, options)
+	} else if b.runtime == Pi {
+		result, err = b.pi.PromptWithOptions(bound, prompt, options)
 	} else {
 		result, err = b.hermes.PromptWithOptions(bound, prompt, options)
 	}

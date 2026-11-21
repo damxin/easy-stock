@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"os"
+	"path/filepath"
+
 	"easy-stock/backend/internal/appsettings"
 )
 
@@ -341,5 +344,95 @@ func TestDriveGatewayPrompt(t *testing.T) {
 	}
 	if result.Usage.TotalTokens != 8 {
 		t.Fatalf("usage 异常: %+v", result.Usage)
+	}
+}
+
+// newTestPiRuntimeRoot 构造一个可被 Status 判定 Available 的最小 pi 运行时目录。
+func newTestPiRuntimeRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	pkgDir := filepath.Join(root, "node_modules", "@earendil-works", "pi-coding-agent")
+	if err := os.MkdirAll(filepath.Join(pkgDir, "dist", "bundle"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "package.json"), []byte(`{"version":"1.6.0"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "dist", "bundle", "cli.js"), []byte("// placeholder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	node := filepath.Join(root, "node", "node.exe")
+	if err := os.MkdirAll(filepath.Dir(node), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(node, []byte("placeholder"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func newPiTestService(t *testing.T, piRoot string) *Service {
+	t.Helper()
+	home := t.TempDir()
+	cfg := PiConfig{RuntimeRoot: piRoot, Home: t.TempDir(), NodePath: filepath.Join(piRoot, "node", "node.exe")}
+	if piRoot == "" {
+		cfg = PiConfig{Home: t.TempDir()}
+	}
+	s := NewService(ServiceConfig{Hermes: HermesConfig{Home: home}, Pi: cfg})
+	s.HermesRuntime.llm = appsettings.LLM{Provider: "openai", BaseURL: "https://example.com/v1", Model: "gpt-test", APIMode: "chat_completions"}
+	s.HermesRuntime.configured, s.HermesRuntime.hasAPIKey = true, true
+	return s
+}
+
+// 空保存值时默认 pi（本机可用），显式保存值不静默回退。
+func TestServiceRestoreSelectionPrefersPi(t *testing.T) {
+	s := newPiTestService(t, newTestPiRuntimeRoot(t))
+	s.RestoreSelection("")
+	if s.ActiveRuntime() != Pi {
+		t.Fatalf("默认运行时 = %q, want pi", s.ActiveRuntime())
+	}
+	if status := s.Status(); status.Runtime != Pi || !status.Available || !status.Configured {
+		t.Fatalf("pi 状态异常: %+v", status)
+	}
+	s.RestoreSelection(Hermes)
+	if s.ActiveRuntime() != Hermes {
+		t.Fatalf("显式 hermes 被改写为 %q", s.ActiveRuntime())
+	}
+	s.RestoreSelection(Codex)
+	if s.ActiveRuntime() != Codex {
+		t.Fatalf("显式 codex 被改写为 %q", s.ActiveRuntime())
+	}
+}
+
+// 本机无 pi 运行时时，空保存值回退 hermes。
+func TestServiceRestoreSelectionFallsBackToHermes(t *testing.T) {
+	s := newPiTestService(t, "")
+	s.RestoreSelection("")
+	if s.ActiveRuntime() != Hermes {
+		t.Fatalf("无 pi 时默认 = %q, want hermes", s.ActiveRuntime())
+	}
+}
+
+func TestServiceValidateAndSelectPi(t *testing.T) {
+	s := newPiTestService(t, newTestPiRuntimeRoot(t))
+	if err := s.ValidateSelection(Pi, s.llm); err != nil {
+		t.Fatalf("ValidateSelection(pi) = %v", err)
+	}
+	if err := s.SelectRuntime(Pi); err != nil {
+		t.Fatalf("SelectRuntime(pi) = %v", err)
+	}
+	if s.ActiveRuntime() != Pi {
+		t.Fatalf("SelectRuntime 后 = %q", s.ActiveRuntime())
+	}
+	statuses := s.RuntimeStatuses()
+	if _, exists := statuses[Pi]; !exists {
+		t.Fatalf("RuntimeStatuses 缺少 pi: %+v", statuses)
+	}
+	missing := newPiTestService(t, "")
+	if err := missing.ValidateSelection(Pi, missing.llm); err == nil {
+		t.Fatal("pi 不可用时 ValidateSelection 应报错")
+	}
+	if err := missing.SelectRuntime(Pi); err == nil {
+		t.Fatal("pi 不可用时 SelectRuntime 应报错")
 	}
 }

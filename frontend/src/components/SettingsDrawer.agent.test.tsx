@@ -147,7 +147,7 @@ describe('shared settings save lifecycle', () => {
   it('global Save includes model, runtime, timeout, data credentials and disabled review flags', async () => {
     render(<Harness />);
     const dialog = await loaded();
-    fireEvent.click(dialog.getByRole('button', { name: /Codex/ }));
+    fireEvent.click(dialog.getByRole('button', { name: /pi（默认）/ }));
     fireEvent.change(dialog.getByLabelText('接口协议'), { target: { value: 'codex_responses' } });
     fireEvent.change(dialog.getByDisplayValue('old-model'), { target: { value: 'changed-model' } });
     fireEvent.change(dialog.getByLabelText(/^模型响应等待时间/), { target: { value: '600' } });
@@ -161,7 +161,7 @@ describe('shared settings save lifecycle', () => {
     fireEvent.click(dialog.getByRole('button', { name: '保存设置' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writes('/api/v1/settings')[0]).toMatchObject({
-      agent_runtime: 'codex', llm: { response_timeout_seconds: 600 },
+      agent_runtime: 'pi', llm: { response_timeout_seconds: 600 },
       llm_profiles: [{ id: 'test-model', model: 'changed-model', api_mode: 'codex_responses', api_key: 'fake-model-key' }],
       credentials: { tushare_token: 'fake-tushare-token', ths_cookie: 'fake-ths-token', eastmoney_cookie: 'fake-eastmoney-cookie' },
       review_automation: { profiles: expect.arrayContaining([{ id: 'audit-review', source: 'xueqiu', name: 'audit review', base_url: 'https://xueqiu.com', clear_credential: false, enabled: false, auto_analyze: false, sync_hour: 19 }]) },

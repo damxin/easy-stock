@@ -100,12 +100,21 @@ func main() {
 	if codexRoot == "" {
 		codexRoot = filepath.Join(filepath.Dir(resolveHermesRuntimeRoot()), "codex-runtime")
 	}
+	piHome := os.Getenv("A_STOCK_PI_HOME")
+	if piHome == "" {
+		piHome = dataPath(dataDir, "pi-home")
+	}
+	piWorkDir := os.Getenv("A_STOCK_PI_WORKDIR")
+	if piWorkDir == "" {
+		piWorkDir, _ = os.Getwd()
+	}
 	agentGateway := agent.NewService(agent.ServiceConfig{Hermes: agent.HermesConfig{
 		RuntimeRoot: resolveHermesRuntimeRoot(),
 		Home:        hermesHome,
 		WorkDir:     hermesWorkDir,
 		PythonPath:  os.Getenv("A_STOCK_HERMES_PYTHON"),
-	}, Codex: agent.CodexConfig{RuntimeRoot: codexRoot, Home: codexHome, WorkDir: filepath.Join(codexHome, "workspace")}})
+	}, Codex: agent.CodexConfig{RuntimeRoot: codexRoot, Home: codexHome, WorkDir: filepath.Join(codexHome, "workspace")},
+		Pi: agent.PiConfig{RuntimeRoot: resolvePiRuntimeRoot(), Home: piHome, WorkDir: piWorkDir, NodePath: os.Getenv("A_STOCK_PI_NODE")}})
 	masteryLibrary := methodology.NewLibrary(methodology.Config{
 		CacheDir:   masteryCacheDir,
 		HermesHome: hermesHome,
@@ -210,6 +219,34 @@ func sectorFlowSampleInterval() time.Duration {
 		return 0
 	}
 	return parsed
+}
+
+// resolvePiRuntimeRoot 解析 pi 运行时根目录：优先环境变量，其次安装包
+// resources、开发模式仓库根的 workspace node_modules。只认包含 pi CLI
+// （dist/bundle/cli.js）的目录。
+func resolvePiRuntimeRoot() string {
+	if configured := os.Getenv("A_STOCK_PI_RUNTIME_ROOT"); configured != "" {
+		return configured
+	}
+	candidates := []string{}
+	if cwd, err := os.Getwd(); err == nil {
+		candidates = append(candidates,
+			filepath.Join(cwd, "desktop", "resources", "pi-runtime"),
+			filepath.Join(cwd, "..", "desktop", "resources", "pi-runtime"),
+			// 开发模式：npm workspace 把 pi 装在仓库根 node_modules。
+			cwd,
+			filepath.Dir(cwd),
+		)
+	}
+	for _, candidate := range candidates {
+		if candidate == "" {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(candidate, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "bundle", "cli.js")); err == nil && !info.IsDir() {
+			return candidate
+		}
+	}
+	return ""
 }
 
 func resolveHermesRuntimeRoot() string {

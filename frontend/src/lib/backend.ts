@@ -95,7 +95,7 @@ export type SecretSettingStatus = {
 
 export type AppSettings = {
 	notifications?: NotificationSettings;
-	agent_runtime?: 'hermes' | 'codex';
+	agent_runtime?: 'pi' | 'hermes' | 'codex';
 	runtimes?: Record<string, { available: boolean; configured: boolean; version?: string; message?: string; }>;
 	agent: {
         configuration_id?: string;

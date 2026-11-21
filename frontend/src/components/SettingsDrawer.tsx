@@ -63,7 +63,7 @@ export function SettingsDrawer({ config, open, initialSection, onClose, onSaved 
 	const [notifications, setNotifications] = useState<NotificationsDraft | null>(null);
 	const [notificationRevision, setNotificationRevision] = useState(0);
 	const [notificationTesting, setNotificationTesting] = useState(false);
-	const [agentRuntime, setAgentRuntime] = useState('hermes');
+	const [agentRuntime, setAgentRuntime] = useState('pi');
 	const [llmProfiles, setLLMProfiles] = useState<LLMProfile[]>([]);
 	const [activeLLMProfileID, setActiveLLMProfileID] = useState('');
 	const [profileName, setProfileName] = useState('');
@@ -155,7 +155,7 @@ export function SettingsDrawer({ config, open, initialSection, onClose, onSaved 
 				if (cancelled) return;
 				setSettings(payload.data);
 				loadNotifications(payload.data.notifications);
-		setAgentRuntime(payload.data.agent_runtime || 'hermes');
+		setAgentRuntime(payload.data.agent_runtime || 'pi');
 				const modelProfiles = normalizeLLMProfiles(payload.data);
 				setLLMProfiles(modelProfiles);
 				const selected = modelProfiles.find((profile) => profile.id === payload.data.active_llm_profile_id) || modelProfiles[0];
@@ -477,7 +477,7 @@ export function SettingsDrawer({ config, open, initialSection, onClose, onSaved 
 		setSettings(payload.data);
 		loadNotifications(payload.data.notifications);
 		window.dispatchEvent(new Event(notificationSettingsChangedEvent));
-		setAgentRuntime(payload.data.agent_runtime || 'hermes');
+		setAgentRuntime(payload.data.agent_runtime || 'pi');
 		const savedProfiles = normalizeLLMProfiles(payload.data);
 		setLLMProfiles(savedProfiles);
 		const savedActive = savedProfiles.find((profile) => profile.id === payload.data.active_llm_profile_id) || savedProfiles[0];
@@ -563,15 +563,14 @@ export function SettingsDrawer({ config, open, initialSection, onClose, onSaved 
 						<SettingsSection title="大模型和运行时配置" description="对话、个股研究、复盘与持仓检查使用同一个引擎选择，模型、Skills 和 MCP 共用一套设置。" icon={<Bot size={18} />}>
 							{needsLLMSetup && <div className="llm-setup-entry"><span>配置一个大模型，开启 AI 功能</span><button type="button" onClick={() => { setLLMSetupTourDismissed(false); setLLMSetupTourRequested(true); }}>开始配置引导</button></div>}
 							<div className="runtime-selector">
-								<span className="runtime-selector-label">运行引擎</span>
-								<div className="runtime-selector-buttons" role="group" aria-label="运行引擎">
-									<button type="button" aria-pressed={agentRuntime === 'hermes'} onClick={() => setAgentRuntime('hermes')}>Hermes</button>
-									<button type="button" aria-pressed={agentRuntime === 'codex'} onClick={() => setAgentRuntime('codex')}>Codex<span className="runtime-beta-badge">Beta</span></button>
+									<span className="runtime-selector-label">运行引擎</span>
+									<div className="runtime-selector-buttons" role="group" aria-label="运行引擎">
+										{/* Phase 1（pi 运行时）：仅展示 pi；hermes/codex 保留后端代码但不再作为可选引擎。 */}
+										<button type="button" aria-pressed={agentRuntime === 'pi'} onClick={() => setAgentRuntime('pi')}>pi（默认）</button>
+									</div>
+									<small>保存后新对话轮次和新任务使用所选引擎；进行中的任务继续完成。</small>
 								</div>
-								<small>保存后新对话轮次和新任务使用所选引擎；进行中的任务继续完成。</small>
-							</div>
-                            {agentRuntime === 'codex' && !['auto', 'responses', 'codex_responses'].includes(apiMode) && <p className="model-list-message error">保存时会检测此连接是否支持 Responses；检测通过后统一使用 Responses，不支持时无法启用 Codex。</p>}
-                            {Object.entries(settings?.runtimes || {}).map(([id, status]) => <div key={id} className={`llm-connection-test ${status.available && status.configured ? 'success' : ''}`}><div><Bot size={17} /><span><strong>{id === 'codex' ? 'Codex' : 'Hermes'} {status.version || ''} · {status.available ? '已安装' : '不可用'}</strong><small>{status.message || (status.configured ? '共享模型配置已就绪' : '请配置模型连接')}</small></span></div></div>)}
+                            {Object.entries(settings?.runtimes || {}).filter(([id]) => id === 'pi').map(([id, status]) => <div key={id} className={`llm-connection-test ${status.available && status.configured ? 'success' : ''}`}><div><Bot size={17} /><span><strong>pi {status.version || ''} · {status.available ? '已安装' : '不可用'}</strong><small>{status.message || (status.configured ? '共享模型配置已就绪' : '请配置模型连接')}</small></span></div></div>)}
                             <div className="llm-profile-toolbar">
 								<label><span>模型配置</span><select value={activeLLMProfileID} onChange={(event) => selectLLMProfile(event.target.value)}>{llmProfiles.map((profile) => <option value={profile.id} key={profile.id}>{profile.name} · {profile.model || llmProviderDefinition(profile.provider).label}</option>)}</select></label>
 								<button type="button" onClick={addLLMProfile}><Plus size={14} />新增配置</button>
@@ -599,7 +598,7 @@ export function SettingsDrawer({ config, open, initialSection, onClose, onSaved 
 								</div>
 							<label className="settings-timeout-field"><span>模型响应等待时间（秒）</span><input type="number" min={30} max={3600} step={30} value={responseTimeoutSeconds} onChange={(event) => setResponseTimeoutSeconds(Number(event.target.value) || defaultResponseTimeoutSeconds)} /><small>默认 300 秒，范围 30–3600 秒；模型长时间无响应时将等待更久再重试。</small></label>
 							<div className={`llm-connection-test ${testState}`}>
-								<div><PlugZap size={17} /><span><strong>{testState === 'success' ? 'Agent 模型连接可用' : testState === 'error' ? '连接测试未通过' : testState === 'testing' ? 'Agent 正在请求模型' : 'Agent 真实模型探针'}</strong><small>{testResult ? `${testResult.runtime === 'codex' ? 'Codex' : 'Hermes'} · ${testResult.model} · ${testResult.api_mode} · ${testResult.latency_ms}ms · ${testResult.response}` : '自动检测会发送一次简短的 Responses 请求；密钥或网络错误会保留原设置。保存后可测试当前引擎。'}</small></span></div>
+								<div><PlugZap size={17} /><span><strong>{testState === 'success' ? 'Agent 模型连接可用' : testState === 'error' ? '连接测试未通过' : testState === 'testing' ? 'Agent 正在请求模型' : 'Agent 真实模型探针'}</strong><small>{testResult ? `${testResult.runtime === 'codex' ? 'Codex' : testResult.runtime === 'pi' ? 'pi' : 'Hermes'} · ${testResult.model} · ${testResult.api_mode} · ${testResult.latency_ms}ms · ${testResult.response}` : '自动检测会发送一次简短的 Responses 请求；密钥或网络错误会保留原设置。保存后可测试当前引擎。'}</small></span></div>
 								<button type="button" onClick={testConnection} disabled={!config || !notifications || !agent.ready || agent.loading || saving}>{testState === 'testing' ? <LoaderCircle className="spin" size={15} /> : <PlugZap size={15} />}保存并测试连接</button>
 							</div>
 						</SettingsSection>

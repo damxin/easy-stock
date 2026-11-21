@@ -367,7 +367,7 @@ func validateSettingsUpdate(request settingsUpdateRequest) error {
 			return err
 		}
 	}
-	if request.AgentRuntime != nil && *request.AgentRuntime != agent.Hermes && *request.AgentRuntime != agent.Codex {
+	if request.AgentRuntime != nil && *request.AgentRuntime != agent.Hermes && *request.AgentRuntime != agent.Codex && *request.AgentRuntime != agent.Pi {
 		return fmt.Errorf("不支持的运行引擎")
 	}
 	if request.LLMProfiles != nil {
@@ -495,6 +495,13 @@ func (s *Server) buildSettingsView(values appsettings.Values) settingsView {
 	view := settingsView{}
 	view.Notifications = buildNotificationsView(values.Notifications)
 	view.AgentRuntime = agent.RuntimeID(values.AgentRuntime)
+	// 用户从未显式选择运行时（空值）时，视图反映 Service 实际生效的默认
+	// 运行时（RestoreSelection 的 pi 优先逻辑），避免界面与后端状态错位。
+	if strings.TrimSpace(values.AgentRuntime) == "" {
+		if service, ok := s.agentGateway.(*agent.Service); ok {
+			view.AgentRuntime = service.ActiveRuntime()
+		}
+	}
 	if s.agentGateway != nil {
 		view.Agent = s.agentGateway.Status()
 		view.Hermes = view.Agent
