@@ -290,8 +290,19 @@ function buildRuntimeEnv(resourcesRoot) {
     projectRoot: path.resolve(__dirname, '..'),
   });
   const zsxqCliPath = resolveZsxqCliPath({ resourcesRoot, isPackaged: app.isPackaged });
+  // pi 运行时：打包态固定使用 resources/pi-runtime；开发态仅在本地已准备或
+  // 显式配置时注入，否则留空让后端回退到仓库 workspace node_modules。
+  const piHome = process.env.A_STOCK_PI_HOME || path.join(userData, 'pi-home');
+  const piWorkDir = process.env.A_STOCK_PI_WORKDIR || path.join(userData, 'pi-workspace');
+  const packagedPiRoot = path.join(resourcesRoot, 'pi-runtime');
+  const developmentPiRoot = path.join(__dirname, 'resources', 'pi-runtime');
+  const piRuntimeRoot = app.isPackaged
+    ? packagedPiRoot
+    : process.env.A_STOCK_PI_RUNTIME_ROOT || (fs.existsSync(path.join(developmentPiRoot, 'pi-runtime.json')) ? developmentPiRoot : '');
   fs.mkdirSync(hermesHome, { recursive: true });
   fs.mkdirSync(hermesWorkDir, { recursive: true });
+  fs.mkdirSync(piHome, { recursive: true });
+  fs.mkdirSync(piWorkDir, { recursive: true });
   fs.mkdirSync(browserStateDir, { recursive: true, mode: 0o700 });
   return {
 		// Runtime resources are sealed by macOS signing and may be read-only.
@@ -309,6 +320,9 @@ function buildRuntimeEnv(resourcesRoot) {
     A_STOCK_HERMES_HOME: hermesHome,
     A_STOCK_HERMES_WORKDIR: hermesWorkDir,
     A_STOCK_HERMES_RUNTIME_ROOT: hermesRuntimeRoot,
+    A_STOCK_PI_HOME: piHome,
+    A_STOCK_PI_WORKDIR: piWorkDir,
+    ...(piRuntimeRoot ? { A_STOCK_PI_RUNTIME_ROOT: piRuntimeRoot } : {}),
     A_STOCK_BROWSER_STATE_DIR: browserStateDir,
     ...(zsxqCliPath ? { A_STOCK_ZSXQ_CLI: zsxqCliPath } : {}),
     ...(xueqiuBrowserBridgeConfig ? {

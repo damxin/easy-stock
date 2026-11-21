@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { prepareCodexRuntime, codexExecutable } from './codex-runtime.mjs';
 import { prepareHermesRuntime, hermesRuntimePython } from './hermes-runtime.mjs';
+import { preparePiRuntime, piNodePath } from './pi-runtime.mjs';
 import { prepareZsxqRuntime } from './zsxq-runtime.mjs';
 
 const desktopRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -27,13 +28,17 @@ prepareAgentBrowser();
 const zsxqManifest = await prepareZsxqRuntime({ runtimeRoot: path.join(resourcesRoot, 'zsxq-runtime') });
 
 const codexManifest = await prepareCodexRuntime({ runtimeRoot: path.join(resourcesRoot, 'codex-runtime') });
+const piManifest = await preparePiRuntime({ runtimeRoot: path.join(resourcesRoot, 'pi-runtime') });
 const manifest = prepareHermesRuntime({ runtimeRoot: path.join(resourcesRoot, 'hermes-runtime') });
-run('go', ['test', './internal/agent', '-run', 'TestCodexNative|TestBuiltinMCP|TestHermesNative', '-count=1'], path.join(repoRoot, 'backend'), {
+run('go', ['test', './internal/agent', '-run', 'TestCodexNative|TestBuiltinMCP|TestHermesNative|TestServiceRestoreSelection|TestRunPiProtocol|TestDriveGateway', '-count=1'], path.join(repoRoot, 'backend'), {
     EASY_STOCK_CODEX_TEST_BINARY: codexExecutable(path.join(resourcesRoot, 'codex-runtime')),
     EASY_STOCK_HERMES_TEST_PYTHON: hermesRuntimePython(path.join(resourcesRoot, 'hermes-runtime')),
+    // 打包态等价解析：让 pi 相关测试走 resources 内捆绑的 node + CLI。
+    A_STOCK_PI_RUNTIME_ROOT: path.join(resourcesRoot, 'pi-runtime'),
+    A_STOCK_PI_NODE: piNodePath(path.join(resourcesRoot, 'pi-runtime')),
 });
 run(hermesRuntimePython(path.join(resourcesRoot, 'hermes-runtime')), ['-m', 'unittest', 'discover', '-s', 'internal/agent', '-p', 'reasoning_launcher_test.py'], path.join(repoRoot, 'backend'));
-console.log(`Desktop resources ready: Codex ${codexManifest.version}, Hermes ${manifest.version} (${manifest.mode}), zsxq-cli ${zsxqManifest.version}`);
+console.log(`Desktop resources ready: Codex ${codexManifest.version}, Hermes ${manifest.version} (${manifest.mode}), pi ${piManifest.version} (node ${piManifest.node_version}), zsxq-cli ${zsxqManifest.version}`);
 
 function prepareAgentBrowser() {
 	const packageRoot = path.join(repoRoot, 'node_modules', 'agent-browser');

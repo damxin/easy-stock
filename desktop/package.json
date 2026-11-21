@@ -7,10 +7,11 @@
   "main": "main.cjs",
   "scripts": {
     "predev": "npm --prefix .. run build:backend",
-    "dev": "node scripts/ensure-hermes-runtime.mjs && node scripts/ensure-codex-runtime.mjs && node scripts/ensure-zsxq-runtime.mjs && node scripts/dev-electron.mjs",
+    "dev": "node scripts/ensure-pi-runtime.mjs && node scripts/ensure-hermes-runtime.mjs && node scripts/ensure-codex-runtime.mjs && node scripts/ensure-zsxq-runtime.mjs && node scripts/dev-electron.mjs",
     "build": "npm run test",
     "test": "node --test test/*.test.cjs",
     "prepare:package": "node scripts/prepare-package.mjs",
+    "ensure:pi": "node scripts/ensure-pi-runtime.mjs",
     "package:mac": "npm run prepare:package && node scripts/electron-builder.mjs mac dir",
     "installer:mac": "npm run release:mac",
     "release:mac": "npm run prepare:package && node scripts/electron-builder.mjs mac release && node scripts/stage-builder-artifacts.mjs mac && node scripts/create-dmg.mjs",
