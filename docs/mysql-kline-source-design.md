@@ -37,16 +37,17 @@ changlun:<密码>@tcp(127.0.0.1:13306)/changlun
   - `1/15/30/60/120` → unsupported error → 走东财/新浪
 - 字段映射：`turnover→Amount`、`perchange→ChangePercent`；`Meta.Source = "mysql:raw"`。
 
-## 5. 盘中补当根日线（liveTailKLine）
+## 5. 陈旧检测与盘中补当根日线（liveTailKLine）
 
 `backend/internal/httpapi/kline_live_tail.go`（模式照 `realtime_fallback.go`）：
 
-1. 仅 `period=day` 且库内最后一根早于今天时触发；
-2. 查 `ttradedate` 判断今天是交易日（查询失败则保守跳过，直接返回库内数据）；
-3. 调既有 Realtime 链取 Quote（Symbol 按 canonical 匹配），`Open/High/Low/Price/Volume/Amount/PreviousClose` 组装当根 bar，`Meta.Source = "realtime:live-tail"`；
-4. 实时行情失败只记日志，不影响返回库内数据。
+1. 库内最后一根早于今天时，先用 `MissingTradingDays`（查 `ttradedate` 开区间计数）统计最后一根与今天之间**缺了几个整交易日**——同步链路可能中断多天，不能默认只缺一天；
+2. **缺口 > 0：报错降级**到东财→新浪。实时行情只能组装当根 bar，回填不了历史缺口，继续用会留下断档；
+3. 缺口判定查询失败：同样降级（不确定库是否完整时不赌）；
+4. 缺口 == 0 且 `period=day` 且今天是交易日：调既有 Realtime 链取 Quote（Symbol 按 canonical 匹配），`Open/High/Low/Price/Volume/Amount/PreviousClose` 组装当根 bar，`Meta.Source = "realtime:live-tail"`；实时行情失败只记日志，不影响返回库内数据；
+5. 缺口检测对所有周期生效（week/month/5m 陈旧超过一天也整体降级）；缺口 == 0 时周/月 K 与 5 分钟线按库内数据返回。
 
-局限：周/月 K 的当前桶不含今天（东财口径含）；5 分钟线盘中尾部停在昨日。均为已知取舍。
+已知取舍：周/月 K 的当前桶与 5 分钟线盘中尾部不含今天（东财口径含）——缺口为 0 时属"只缺当根"，不再为周/月桶做实时合并。历史中段若有个别日期断档（同步瑕疵）暂不检测，只有尾部陈旧会触发降级。
 
 ## 6. 数据源健康
 

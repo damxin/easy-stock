@@ -188,6 +188,23 @@ func (c *Client) TradingDate(ctx context.Context, date string) (bool, error) {
 	return count > 0, nil
 }
 
+// MissingTradingDays 统计 (afterDate, beforeDate) 开区间内（不含两端）的交易日数量，
+// 用于检测本地库落后了几个整日：同步链路可能中断多天，不能默认只缺一天。
+// trade_date 为 YYYY-MM-DD 字符串，字典序即日期序。
+func (c *Client) MissingTradingDays(ctx context.Context, afterDate, beforeDate string) (int, error) {
+	if c.db == nil {
+		return 0, fmt.Errorf("mysql kline source: dsn not configured")
+	}
+	var count int
+	err := c.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM ttradedate WHERE exchange = ? AND trade_date > ? AND trade_date < ?",
+		"SHSE", afterDate, beforeDate).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("mysql missing trading days query: %w", err)
+	}
+	return count, nil
+}
+
 // marketToExchange 把 foundation.Market 映射到 dbbardata.exchange。
 // 北交所在本地库无数据，返回错误让上层降级到网络源。
 func marketToExchange(market string) (string, error) {

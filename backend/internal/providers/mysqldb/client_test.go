@@ -230,3 +230,20 @@ func TestLiveMySQLTradingDate(t *testing.T) {
 		t.Fatalf("2026-11-21 should not be a trading day: trading=%v err=%v", trading, err)
 	}
 }
+
+func TestLiveMySQLMissingTradingDays(t *testing.T) {
+	client := requireLiveDB(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	// (周五, 周六) 开区间为空：只缺当根，可补实时 bar
+	missing, err := client.MissingTradingDays(ctx, "2026-11-20", "2026-11-21")
+	if err != nil || missing != 0 {
+		t.Fatalf("between Fri and Sat there should be 0 missing trading days: missing=%d err=%v", missing, err)
+	}
+	// (周二, 下周一) 开区间含周三、周四、周五三个整日：同步中断三天，需整体降级
+	missing, err = client.MissingTradingDays(ctx, "2026-11-17", "2026-11-23")
+	if err != nil || missing != 3 {
+		t.Fatalf("between Tue and next Mon there should be 3 missing trading days: missing=%d err=%v", missing, err)
+	}
+}

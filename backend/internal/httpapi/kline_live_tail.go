@@ -2,37 +2,57 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"time"
 
 	"easy-stock/backend/internal/foundation"
 )
 
-// liveTailKLine 在本地 MySQL 主源返回的日线尾部补上当根盘中 K 线。
-// 本地库由外部链路收盘后更新，盘中最后一根日线停留在上一交易日；
-// 今天是交易日时用实时行情组装当根 bar 追加。补 bar 失败不影响返回库内数据。
+// liveTailKLine 在本地 MySQL 主源的日线尾部补上当根盘中 K 线，并在数据陈旧时主动降级。
+//
+// 本地库由外部链路收盘后更新，可能落后不止一个交易日（同步中断）。因此先查库内
+// 交易日历统计最后一根与今天之间缺了几个整日：
+//   - 缺口 > 0：报错让上层降级到网络源——实时行情只能组装当根 bar，回填不了历史缺口，
+//     继续使用会留下断档；
+//   - 缺口 == 0（只缺正在形成的当根）：交易日盘中用实时行情补 bar，补 bar 失败不影响库内数据。
 type liveTailKLine struct {
-	primary      KLineProvider
-	realtime     RealtimeProvider
-	tradingDates func(ctx context.Context, date string) (bool, error)
-	logger       *log.Logger
+	primary            KLineProvider
+	realtime           RealtimeProvider
+	tradingDates       func(ctx context.Context, date string) (bool, error)
+	missingTradingDays func(ctx context.Context, afterDate, beforeDate string) (int, error)
+	logger             *log.Logger
 }
 
 func (p liveTailKLine) KLine(ctx context.Context, symbol string, period string, limit int) ([]foundation.KLine, error) {
 	lines, err := p.primary.KLine(ctx, symbol, period, limit)
-	if err != nil || !isDayPeriod(period) || len(lines) == 0 {
+	if err != nil || len(lines) == 0 {
 		return lines, err
 	}
-	return p.appendLiveBar(ctx, symbol, lines), nil
-}
-
-// appendLiveBar 当最后一根日线早于今天且今天为交易日时，用实时行情补当根 bar。
-func (p liveTailKLine) appendLiveBar(ctx context.Context, symbol string, lines []foundation.KLine) []foundation.KLine {
 	today := time.Now().In(shanghaiLocation).Format("2006-01-02")
 	lastDate := lines[len(lines)-1].Time.In(shanghaiLocation).Format("2006-01-02")
 	if lastDate >= today {
-		return lines
+		return lines, nil
 	}
+	if p.missingTradingDays != nil {
+		missing, err := p.missingTradingDays(ctx, lastDate, today)
+		if err != nil {
+			// 缺口判定不可用时不确定数据是否完整，降级到网络源而不是赌库没断档。
+			p.logf("live tail: missing days check for %s..%s: %v", lastDate, today, err)
+			return nil, fmt.Errorf("mysql kline stale check failed: %w", err)
+		}
+		if missing > 0 {
+			return nil, fmt.Errorf("mysql kline source is missing %d trading days between %s and %s", missing, lastDate, today)
+		}
+	}
+	if !isDayPeriod(period) {
+		return lines, nil
+	}
+	return p.appendLiveBar(ctx, symbol, today, lines), nil
+}
+
+// appendLiveBar 今天是交易日时用实时行情补当根 bar。
+func (p liveTailKLine) appendLiveBar(ctx context.Context, symbol, today string, lines []foundation.KLine) []foundation.KLine {
 	if p.tradingDates != nil {
 		trading, err := p.tradingDates(ctx, today)
 		if err != nil {

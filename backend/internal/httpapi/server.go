@@ -193,10 +193,11 @@ func NewServer(config any) *Server {
 	if cfg.KLinePrimary == nil {
 		if mysqlKLine != nil {
 			cfg.KLinePrimary = liveTailKLine{
-				primary:      mysqlKLine,
-				realtime:     cfg.Realtime,
-				tradingDates: mysqlKLine.TradingDate,
-				logger:       cfg.Logger,
+				primary:            mysqlKLine,
+				realtime:           cfg.Realtime,
+				tradingDates:       mysqlKLine.TradingDate,
+				missingTradingDays: mysqlKLine.MissingTradingDays,
+				logger:             cfg.Logger,
 			}
 			if cfg.KLineFallback == nil {
 				// 本地库缺失的标的（北交所等）落到东财，东财再失败落新浪。
