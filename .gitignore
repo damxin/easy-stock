@@ -54,6 +54,13 @@ backend/data/theme-library/raw/
 .workbuddy/
 .openchamber/
 _inspect_*/
+.mimosa/
+.zcode/
+*.tmpmv
+
+# 本机运行时数据：模型配置、API 密钥、数据库、日志与构建缓存，绝不入库、绝不推送。
+/runtime-data/
+/tmp/
 
 # Private keys and signing credentials must never be committed.
 *.pem
