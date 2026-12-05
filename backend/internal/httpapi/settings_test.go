@@ -25,7 +25,7 @@ func TestSettingsAPIStoresSecretsWithoutReturningThem(t *testing.T) {
 	gateway := &fakeAgentGateway{status: agent.Status{Available: true}}
 	server := NewServer(Config{SettingsStore: store, AgentGateway: gateway})
 	body := `{
-		"llm":{"provider":"deepseek","base_url":"https://api.deepseek.com","model":"deepseek-v4-pro","api_mode":"chat_completions","api_key":"sk-private-12345678"},
+		"llm":{"provider":"deepseek","base_url":"https://api.deepseek.com","model":"deepseek-v4-pro","api_mode":"chat_completions","api_key":"sk-test-fake-0000000000004321"},
 		"credentials":{"tushare_token":"tushare-private-87654321"}
 	}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/settings", strings.NewReader(body))
@@ -49,7 +49,7 @@ func TestSettingsAPIStoresSecretsWithoutReturningThem(t *testing.T) {
 	if values.LLM.APIKey != "" || values.LLM.APIMode != "chat_completions" || values.Credentials.TushareToken != "tushare-private-87654321" {
 		t.Fatalf("stored settings mismatch: %+v", values)
 	}
-	if gateway.lastKey == nil || *gateway.lastKey != "sk-private-12345678" {
+	if gateway.lastKey == nil || *gateway.lastKey != "sk-test-fake-0000000000004321" {
 		t.Fatalf("Hermes did not receive model secret: %+v", gateway.lastKey)
 	}
 	storedFile, err := os.ReadFile(path)
