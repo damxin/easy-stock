@@ -41,7 +41,7 @@ type Props = {
 	onSaved?: () => void;
 };
 
-type SecretKey = 'llm_api_key' | 'tushare_token' | 'ths_cookie' | 'xueqiu_cookie' | 'eastmoney_cookie';
+type SecretKey = 'llm_api_key' | 'tushare_token' | 'ths_cookie' | 'xueqiu_cookie' | 'eastmoney_cookie' | 'kline_mysql_dsn';
 const reviewPlatforms = {
 	xueqiu: { label: '雪球', url: 'https://xueqiu.com' },
 	taoguba: { label: '淘股吧', url: 'https://www.tgb.cn' },
@@ -62,6 +62,7 @@ const emptySecrets = (): Record<SecretKey, string> => ({
 	ths_cookie: '',
 	xueqiu_cookie: '',
 	eastmoney_cookie: '',
+	kline_mysql_dsn: '',
 });
 
 export function SettingsDrawer({ config, open, initialSection, onClose, onSaved }: Props) {
@@ -85,6 +86,7 @@ export function SettingsDrawer({ config, open, initialSection, onClose, onSaved 
 	const [reviewProfiles, setReviewProfiles] = useState<ReviewProfileDraft[]>([]);
 	const [secrets, setSecrets] = useState<Record<SecretKey, string>>(emptySecrets);
 	const [clearSecrets, setClearSecrets] = useState<Set<SecretKey>>(new Set());
+	const [klineMySQLTest, setKlineMySQLTest] = useState<{ state: 'idle' | 'testing' | 'success' | 'error'; message: string }>({ state: 'idle', message: '' });
 	const [state, setState] = useState<'idle' | 'loading' | 'saving' | 'saved' | 'error'>('idle');
 	const [message, setMessage] = useState('');
 	const [testState, setTestState] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
@@ -176,6 +178,7 @@ export function SettingsDrawer({ config, open, initialSection, onClose, onSaved 
 				void refreshBrowserAuthStatuses(profiles);
 				setSecrets(emptySecrets());
 				setClearSecrets(new Set());
+				setKlineMySQLTest({ state: 'idle', message: '' });
 				setState('idle');
 			})
 			.catch((error) => {
@@ -290,6 +293,7 @@ export function SettingsDrawer({ config, open, initialSection, onClose, onSaved 
 			resetModelList(); setTestState('idle'); setTestResult(null); return;
 		}
 		setSecrets((current) => ({ ...current, [key]: value }));
+		if (key === 'kline_mysql_dsn') setKlineMySQLTest({ state: 'idle', message: '' });
 		if (value) {
 			setClearSecrets((current) => {
 				const next = new Set(current);
@@ -461,11 +465,26 @@ export function SettingsDrawer({ config, open, initialSection, onClose, onSaved 
 		}
 	};
 
+	const testKLineMySQL = async () => {
+		if (!config) return;
+		setKlineMySQLTest({ state: 'testing', message: '' });
+		try {
+			const payload = await requestJSON<{ data: { ok: boolean; message?: string } }>(config, '/api/v1/settings/kline-mysql/test', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ dsn: secrets.kline_mysql_dsn.trim() || undefined }),
+			});
+			setKlineMySQLTest({ state: payload.data.ok ? 'success' : 'error', message: payload.data.message || (payload.data.ok ? '连接成功' : '连接失败') });
+		} catch (error) {
+			setKlineMySQLTest({ state: 'error', message: error instanceof Error ? error.message : '测试连接失败' });
+		}
+	};
+
 	const persistSettings = async () => {
 		if (!config) throw new Error('后端尚未连接');
 		if (!notifications) throw new Error('通知配置尚未读取成功，请重新打开设置后重试');
 		const credentials: Record<string, string> = {};
-		for (const key of ['tushare_token', 'ths_cookie', 'xueqiu_cookie', 'eastmoney_cookie'] as SecretKey[]) {
+		for (const key of ['tushare_token', 'ths_cookie', 'xueqiu_cookie', 'eastmoney_cookie', 'kline_mysql_dsn'] as SecretKey[]) {
 			if (secrets[key].trim()) credentials[key] = secrets[key].trim();
 		}
 		const modelProfiles = llmProfiles.map((profile) => {
@@ -497,6 +516,7 @@ export function SettingsDrawer({ config, open, initialSection, onClose, onSaved 
 		void refreshBrowserAuthStatuses(savedReviewProfiles);
 		setSecrets(emptySecrets());
 		setClearSecrets(new Set());
+		setKlineMySQLTest({ state: 'idle', message: '' });
 		return payload.data;
 	};
 
@@ -631,6 +651,12 @@ export function SettingsDrawer({ config, open, initialSection, onClose, onSaved 
 							<SecretField label="Tushare Pro Token" secretKey="tushare_token" status={settings?.credentials.tushare_token} value={secrets.tushare_token} clearing={clearSecrets.has('tushare_token')} onChange={updateSecret} onClear={toggleClear} hint="预留：基础数据、指数和日线增强" />
 							<SecretField label="同花顺 Cookie / Token" secretKey="ths_cookie" status={settings?.credentials.ths_cookie} value={secrets.ths_cookie} clearing={clearSecrets.has('ths_cookie')} onChange={updateSecret} onClear={toggleClear} hint="预留：涨停原因与题材催化数据" />
 							<SecretField label="东方财富 Cookie" secretKey="eastmoney_cookie" status={settings?.credentials.eastmoney_cookie} value={secrets.eastmoney_cookie} clearing={clearSecrets.has('eastmoney_cookie')} onChange={updateSecret} onClear={toggleClear} hint="当前公共行情不需要，预留登录态接口" />
+							<SecretField label="本地 MySQL K 线源 DSN" secretKey="kline_mysql_dsn" status={settings?.credentials.kline_mysql_dsn} value={secrets.kline_mysql_dsn} clearing={clearSecrets.has('kline_mysql_dsn')} onChange={updateSecret} onClear={toggleClear} hint="沪深 K 线主源，格式如 用户:密码@tcp(127.0.0.1:13306)/库名；保存后重启后端生效" />
+							<div className={`llm-connection-test ${klineMySQLTest.state}`}>
+								<div><PlugZap size={17} /><span><strong>{klineMySQLTest.state === 'success' ? 'MySQL K 线源可用' : klineMySQLTest.state === 'error' ? 'MySQL K 线源测试未通过' : klineMySQLTest.state === 'testing' ? '正在连接本地库' : 'MySQL K 线源连接测试'}</strong><small>{klineMySQLTest.message || '用当前输入的 DSN 试连并检查库内日线是否新到；留空则用已保存的值。测试不会保存任何内容。'}</small></span></div>
+								<button type="button" onClick={() => void testKLineMySQL()} disabled={!config || klineMySQLTest.state === 'testing'}>{klineMySQLTest.state === 'testing' ? <LoaderCircle className="spin" size={15} /> : <PlugZap size={15} />}测试连接</button>
+							</div>
+							<p className="settings-field-note">启用后 K 线链路变为 MySQL → 东方财富 → 新浪（通达信不再参与）；本地库缺整天数据时会整体降级到网络源。</p>
 						</SettingsSection>
 
 						<div ref={notificationSectionRef}>{notifications ? <NotificationSettingsPanel revision={notificationRevision} config={config} draft={notifications} disabled={state === 'saving' || testState === 'testing'} onChange={changeNotifications} onSave={() => void saveNotifications()} onTestingChange={setNotificationTesting} /> : <p role="alert">通知配置未读取成功，请重新打开设置后重试。</p>}</div>

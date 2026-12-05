@@ -51,6 +51,8 @@ type Credentials struct {
 	THSCookie       string `json:"ths_cookie"`
 	XueqiuCookie    string `json:"xueqiu_cookie"`
 	EastMoneyCookie string `json:"eastmoney_cookie"`
+	// KLineMySQLDSN 是本地 MySQL K 线源连接串（含密码），只存本机设置文件，不回显。
+	KLineMySQLDSN string `json:"kline_mysql_dsn"`
 }
 
 type ReviewAutomation struct {

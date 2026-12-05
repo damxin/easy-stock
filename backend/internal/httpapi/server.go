@@ -150,6 +150,18 @@ func NewServer(config any) *Server {
 		cfg.Logger = log.Default()
 	}
 	var startupErrors []error
+	// 设置仓库要先于 K 线装配打开：MySQL K 线源 DSN 可以来自设置页。
+	if cfg.SettingsStore == nil {
+		store, err := appsettings.Open(cfg.SettingsPath)
+		if err == nil {
+			cfg.SettingsStore = store
+		} else if cfg.StrictPersistence {
+			startupErrors = append(startupErrors, fmt.Errorf("open settings: %w", err))
+			cfg.SettingsStore, _ = appsettings.Open("")
+		} else {
+			cfg.SettingsStore, _ = appsettings.Open("")
+		}
+	}
 	sinaClient := sina.NewClient()
 	eastMoneyClient := eastmoney.NewClient(eastMoneyDesktopOptions()...)
 	tencentClient := tencent.NewClient()
@@ -183,15 +195,22 @@ func NewServer(config any) *Server {
 		}
 		cfg.Realtime = realtimeFallback{primary: sinaClient, fallback: tencentClient}
 	}
-	// 本地 MySQL K 线源：配置了 DSN 且连接可用时成为主源，东财降为 fallback。
+	// 本地 MySQL K 线源：配置了 DSN 且连接可用时成为主源，通达信/东财/新浪降为 fallback。
 	var mysqlKLine *mysqldb.Client
-	if strings.TrimSpace(cfg.KLineMySQLDSN) != "" {
+	// DSN 优先取设置页保存的值，env 只在设置页为空时兜底。
+	klineMySQLDSN := strings.TrimSpace(cfg.KLineMySQLDSN)
+	if cfg.SettingsStore != nil {
+		if saved := strings.TrimSpace(cfg.SettingsStore.Snapshot().Credentials.KLineMySQLDSN); saved != "" {
+			klineMySQLDSN = saved
+		}
+	}
+	if klineMySQLDSN != "" {
 		mysqlKLine = mysqldb.NewClient(
-			mysqldb.WithDSN(strings.TrimSpace(cfg.KLineMySQLDSN)),
+			mysqldb.WithDSN(klineMySQLDSN),
 			mysqldb.WithLogger(cfg.Logger),
 		)
 		if err := mysqlKLine.Ping(context.Background()); err != nil {
-			cfg.Logger.Printf("mysql kline source unavailable, falling back to eastmoney: %v", err)
+			cfg.Logger.Printf("mysql kline source unavailable, falling back to network sources: %v", err)
 			_ = mysqlKLine.Close()
 			mysqlKLine = nil
 		}
@@ -206,8 +225,7 @@ func NewServer(config any) *Server {
 				logger:             cfg.Logger,
 			}
 			if cfg.KLineFallback == nil {
-				// 本地库缺失的标的（北交所等）落到东财，东财再失败落新浪。
-				cfg.KLineFallback = newKLineChain(eastMoneyClient, sinaClient)
+				cfg.KLineFallback = mysqlKLineFallback(tdxClient, eastMoneyClient, sinaClient)
 			}
 		}
 	}
@@ -370,17 +388,6 @@ func NewServer(config any) *Server {
 	}
 	if cfg.ReviewHTTP == nil {
 		cfg.ReviewHTTP = &http.Client{Timeout: 90 * time.Second}
-	}
-	if cfg.SettingsStore == nil {
-		store, err := appsettings.Open(cfg.SettingsPath)
-		if err == nil {
-			cfg.SettingsStore = store
-		} else if cfg.StrictPersistence {
-			startupErrors = append(startupErrors, fmt.Errorf("open settings: %w", err))
-			cfg.SettingsStore, _ = appsettings.Open("")
-		} else {
-			cfg.SettingsStore, _ = appsettings.Open("")
-		}
 	}
 	if cfg.HotStocks == nil {
 		cfg.HotStocks = hotstock.NewClient()
@@ -952,6 +959,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/settings/token-usage/calls", s.tokenUsageCalls)
 	s.mux.HandleFunc("POST /api/v1/settings/token-usage", s.tokenUsageRecord)
 	s.mux.HandleFunc("PUT /api/v1/settings", s.settingsUpdate)
+	s.mux.HandleFunc("POST /api/v1/settings/kline-mysql/test", s.klineMySQLTest)
 	s.mux.HandleFunc("GET /api/v1/settings/agent", s.settingsAgentGet)
 	s.mux.HandleFunc("PUT /api/v1/settings/agent", s.settingsAgentUpdate)
 	s.mux.HandleFunc("POST /api/v1/settings/agent/skills/import", s.settingsAgentSkillImport)

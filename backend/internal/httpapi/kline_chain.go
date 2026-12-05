@@ -69,6 +69,13 @@ func newKLineChain(sources ...KLineProvider) KLineProvider {
 	}
 }
 
+// mysqlKLineFallback 构造本地 MySQL 主源生效时的降级链：通达信 → 东财 → 新浪。
+// 本地库缺票（北交所等）或尾部陈旧时先落回通达信——它同样是本地源，
+// 不该因为库少一天就把 K 线掉到公网源上。
+func mysqlKLineFallback(tdx, eastmoney, sina KLineProvider) KLineProvider {
+	return newKLineChain(tdx, eastmoney, sina)
+}
+
 func (c *klineChain) KLine(ctx context.Context, symbol string, period string, limit int) ([]foundation.KLine, error) {
 	if len(c.sources) == 0 {
 		return nil, fmt.Errorf("没有可用的日线数据源")

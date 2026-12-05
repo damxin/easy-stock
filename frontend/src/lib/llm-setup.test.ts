@@ -11,7 +11,7 @@ const emptySettings = (): AppSettings => ({
 	agent: { available: true, configured: false, api_key_configured: false },
 	llm: { provider: 'openai', base_url: 'https://api.openai.com/v1', model: '', api_mode: 'chat_completions', response_timeout_seconds: 300, api_key: { configured: false } },
 	llm_profiles: [], active_llm_profile_id: '',
-	credentials: { tushare_token: { configured: false }, ths_cookie: { configured: false }, xueqiu_cookie: { configured: false }, eastmoney_cookie: { configured: false } },
+	credentials: { tushare_token: { configured: false }, ths_cookie: { configured: false }, xueqiu_cookie: { configured: false }, eastmoney_cookie: { configured: false }, kline_mysql_dsn: { configured: false } },
 	review_automation: { profiles: [] },
 });
 

@@ -122,6 +122,7 @@ export type AppSettings = {
 		ths_cookie: SecretSettingStatus;
 		xueqiu_cookie: SecretSettingStatus;
 		eastmoney_cookie: SecretSettingStatus;
+		kline_mysql_dsn: SecretSettingStatus;
 	};
 	review_automation: {
 		profiles: ReviewAutomationProfile[];

@@ -39,6 +39,7 @@ type settingsView struct {
 		THSCookie       secretSettingStatus `json:"ths_cookie"`
 		XueqiuCookie    secretSettingStatus `json:"xueqiu_cookie"`
 		EastMoneyCookie secretSettingStatus `json:"eastmoney_cookie"`
+		KLineMySQLDSN   secretSettingStatus `json:"kline_mysql_dsn"`
 	} `json:"credentials"`
 	ReviewAutomation struct {
 		Profiles []reviewSourceProfileView `json:"profiles"`
@@ -110,6 +111,7 @@ type settingsUpdateRequest struct {
 		THSCookie       *string `json:"ths_cookie"`
 		XueqiuCookie    *string `json:"xueqiu_cookie"`
 		EastMoneyCookie *string `json:"eastmoney_cookie"`
+		KLineMySQLDSN   *string `json:"kline_mysql_dsn"`
 	} `json:"credentials"`
 	ClearSecrets     []string `json:"clear_secrets"`
 	ReviewAutomation struct {
@@ -238,6 +240,7 @@ func (s *Server) settingsUpdate(w http.ResponseWriter, r *http.Request) {
 		// partitions. Remove the legacy shared cookie whenever settings are saved.
 		values.Credentials.XueqiuCookie = ""
 		applyOptionalSecret(&values.Credentials.EastMoneyCookie, request.Credentials.EastMoneyCookie)
+		applyOptionalSecret(&values.Credentials.KLineMySQLDSN, request.Credentials.KLineMySQLDSN)
 		for _, key := range request.ClearSecrets {
 			switch key {
 			case "llm_api_key":
@@ -250,6 +253,8 @@ func (s *Server) settingsUpdate(w http.ResponseWriter, r *http.Request) {
 				values.Credentials.XueqiuCookie = ""
 			case "eastmoney_cookie":
 				values.Credentials.EastMoneyCookie = ""
+			case "kline_mysql_dsn":
+				values.Credentials.KLineMySQLDSN = ""
 			}
 		}
 		if request.ReviewAutomation.Profiles != nil {
@@ -474,6 +479,7 @@ func validateSingleLLM(request settingsUpdateRequest) error {
 		request.Credentials.THSCookie,
 		request.Credentials.XueqiuCookie,
 		request.Credentials.EastMoneyCookie,
+		request.Credentials.KLineMySQLDSN,
 	}
 	for _, secret := range secrets {
 		if secret != nil && len(*secret) > 16<<10 {
@@ -482,7 +488,7 @@ func validateSingleLLM(request settingsUpdateRequest) error {
 	}
 	allowedClear := map[string]bool{
 		"llm_api_key": true, "tushare_token": true, "ths_cookie": true,
-		"xueqiu_cookie": true, "eastmoney_cookie": true,
+		"xueqiu_cookie": true, "eastmoney_cookie": true, "kline_mysql_dsn": true,
 	}
 	for _, key := range request.ClearSecrets {
 		if !allowedClear[key] {
@@ -555,6 +561,7 @@ func (s *Server) buildSettingsView(values appsettings.Values) settingsView {
 	view.Credentials.THSCookie = secretStatus(values.Credentials.THSCookie)
 	view.Credentials.XueqiuCookie = secretStatus(values.Credentials.XueqiuCookie)
 	view.Credentials.EastMoneyCookie = secretStatus(values.Credentials.EastMoneyCookie)
+	view.Credentials.KLineMySQLDSN = secretStatusHidden(values.Credentials.KLineMySQLDSN)
 	view.ReviewAutomation.Profiles = make([]reviewSourceProfileView, 0, len(values.ReviewAutomation.Profiles))
 	for _, profile := range values.ReviewAutomation.Profiles {
 		view.ReviewAutomation.Profiles = append(view.ReviewAutomation.Profiles, reviewSourceProfileView{ID: profile.ID, Source: profile.Source, Name: profile.Name, BaseURL: profile.BaseURL, Credential: secretStatus(profile.Credential), SyncHour: profile.SyncHour, AutoAnalyze: profile.AutoAnalyze, Enabled: profile.Enabled})
@@ -611,6 +618,14 @@ func secretStatus(secret string) secretSettingStatus {
 		return secretSettingStatus{Configured: true, Masked: "••••"}
 	}
 	return secretSettingStatus{Configured: true, Masked: "••••••" + string(runes[len(runes)-4:])}
+}
+
+// secretStatusHidden 只回"已配置"，不回任何片段：DSN 中段是密码，尾段是库名，都不该出现在响应里。
+func secretStatusHidden(secret string) secretSettingStatus {
+	if strings.TrimSpace(secret) == "" {
+		return secretSettingStatus{}
+	}
+	return secretSettingStatus{Configured: true, Masked: "••••••"}
 }
 
 func applyOptionalString(target *string, value *string) {
