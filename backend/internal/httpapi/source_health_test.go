@@ -85,7 +85,7 @@ func TestDailyBarHealthReportsServingSourceAfterFallback(t *testing.T) {
 	for i := range fallback.bars {
 		fallback.bars[i].Meta.Source = "sina"
 	}
-	cache := newSourceHealthCache("", nil, nil, nil, nil, newKLineChain(failed, fallback))
+	cache := newSourceHealthCache("", nil, nil, nil, nil, newKLineChain(failed, fallback), nil)
 	check := cache.checks["cn-kline"]
 	cache.checks = map[string][]sourceProbe{"cn-kline": check, "eastmoney": {probe("公司资料", func(context.Context) error { return errors.New("F10 unavailable") })}}
 	for _, s := range cache.load(context.Background()) {
