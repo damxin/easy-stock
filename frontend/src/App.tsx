@@ -4,6 +4,7 @@ import {
 	Bot,
 	BookOpen,
 	BrainCircuit,
+	CandlestickChart as CandlestickIcon,
 	CheckCircle2,
 	ChevronDown,
 	ChevronRight,
@@ -83,10 +84,11 @@ import { useThemeConstituents, sameTheme } from './lib/use-theme-constituents';
 import { useThemeKLines } from './lib/use-theme-klines';
 import { ThemeIndexPanel } from './components/ThemeIndexPanel';
 import { CockpitWorkspace } from './components/CockpitWorkspace';
+import { KLineWorkspace } from './components/kline/KLineWorkspace';
 import { useLLMSetupRequired } from './lib/llm-setup';
 
 type LoadState = 'idle' | 'loading' | 'ready' | 'error';
-type WorkspaceMode = 'cockpit' | 'themes' | 'limit-up' | 'reviews' | 'stock-ai' | 'portfolio-inspection' | 'monitor' | 'ai' | 'market' | 'token-usage';
+type WorkspaceMode = 'cockpit' | 'themes' | 'limit-up' | 'reviews' | 'stock-ai' | 'portfolio-inspection' | 'monitor' | 'ai' | 'market' | 'token-usage' | 'kline';
 type WorkspaceTarget = WorkspaceMode | 'mastery';
 
 // 顶部栏标题图标按页面语义区分：每个工作台用自己的图标与色调，替代原来所有页面一样的应用 LOGO。
@@ -101,6 +103,7 @@ const workspaceTopbarMarks: Record<WorkspaceMode, { tone: 'blue' | 'green' | 're
 	ai: { tone: 'blue', icon: <Bot size={21} aria-hidden="true" /> },
 	'token-usage': { tone: 'amber', icon: <Gauge size={21} aria-hidden="true" /> },
 	monitor: { tone: 'blue', icon: <Radar size={21} aria-hidden="true" /> },
+	kline: { tone: 'green', icon: <CandlestickIcon size={21} aria-hidden="true" /> },
 };
 
 const emptyStockPagination = (): ThemeScreenPagination => ({
@@ -126,6 +129,7 @@ export function App() {
 		if (window.location.hash.startsWith('#market')) return 'market';
 		if (/^#sector-flow(?:[?&]|$)/.test(window.location.hash)) return 'market';
 		if (window.location.hash === '#token-usage') return 'token-usage';
+		if (window.location.hash === '#kline') return 'kline';
 		return 'cockpit';
 	});
 	const [sidebarExpanded, setSidebarExpanded] = useState(true);
@@ -170,6 +174,7 @@ export function App() {
 	const [tokenUsageRefreshKey, setTokenUsageRefreshKey] = useState(0);
 	const [cockpitRefreshKey, setCockpitRefreshKey] = useState(0);
 	const [monitorRefreshKey, setMonitorRefreshKey] = useState(0);
+	const [klineRefreshKey, setKlineRefreshKey] = useState(0);
 
 	useEffect(() => {
 		if (!llmSetupRequired) return;
@@ -346,6 +351,10 @@ export function App() {
 			setTokenUsageRefreshKey((current) => current + 1);
 			return;
 		}
+		if (workspaceMode === 'kline') {
+			setKlineRefreshKey((current) => current + 1);
+			return;
+		}
 		if (workspaceMode === 'cockpit') {
 			setCockpitRefreshKey((current) => current + 1);
 			return;
@@ -370,7 +379,7 @@ export function App() {
 		setMasteryOpen(false);
 		if (mode !== workspaceMode) setTopbarExpanded(true);
 		setWorkspaceMode(mode);
-		window.history.replaceState(null, '', mode === 'cockpit' ? '#cockpit' : mode === 'limit-up' ? '#limit-up' : mode === 'reviews' ? '#reviews' : mode === 'stock-ai' ? '#stock-ai' : mode === 'portfolio-inspection' ? '#portfolio-inspection' : mode === 'monitor' ? '#monitor' : mode === 'ai' ? '#ai' : mode === 'market' ? `#market/${subView || 'pulse'}` : mode === 'token-usage' ? '#token-usage' : '#themes');
+		window.history.replaceState(null, '', mode === 'cockpit' ? '#cockpit' : mode === 'limit-up' ? '#limit-up' : mode === 'reviews' ? '#reviews' : mode === 'stock-ai' ? '#stock-ai' : mode === 'portfolio-inspection' ? '#portfolio-inspection' : mode === 'monitor' ? '#monitor' : mode === 'ai' ? '#ai' : mode === 'market' ? `#market/${subView || 'pulse'}` : mode === 'kline' ? '#kline' : mode === 'token-usage' ? '#token-usage' : '#themes');
 	};
 	const closeMastery = () => {
 		setMasteryOpen(false);
@@ -474,10 +483,10 @@ export function App() {
 	};
 
 	const statusText = configError || (overview.fetching || constituents.fetching || historyState === 'loading' ? '部分数据更新中' : overview.error || constituents.error || historyErrorSymbols.size ? '部分数据暂不可用' : '题材数据已更新');
-	const currentLoadState = workspaceMode === 'limit-up' ? limitUpState : workspaceMode === 'monitor' ? 'ready' : workspaceMode === 'cockpit' || workspaceMode === 'reviews' || workspaceMode === 'stock-ai' || workspaceMode === 'portfolio-inspection' || workspaceMode === 'ai' || workspaceMode === 'market' || workspaceMode === 'token-usage' ? 'ready' : foundationState;
+	const currentLoadState = workspaceMode === 'limit-up' ? limitUpState : workspaceMode === 'monitor' ? 'ready' : workspaceMode === 'cockpit' || workspaceMode === 'reviews' || workspaceMode === 'stock-ai' || workspaceMode === 'portfolio-inspection' || workspaceMode === 'ai' || workspaceMode === 'market' || workspaceMode === 'token-usage' || workspaceMode === 'kline' ? 'ready' : foundationState;
 	const currentStatusText = workspaceMode === 'limit-up'
 		? limitUpState === 'loading' || marketEmotionState === 'loading' ? '部分数据更新中' : limitUpState === 'error' || marketEmotionState === 'error' ? '部分数据暂不可用' : '连板结构已更新'
-		: workspaceMode === 'cockpit' ? '总控台已汇总' : workspaceMode === 'monitor' ? '监控引擎已就绪' : workspaceMode === 'reviews' ? '复盘资料库已连接' : workspaceMode === 'stock-ai' ? '标的分析引擎已连接' : workspaceMode === 'portfolio-inspection' ? '持仓巡检引擎已连接' : workspaceMode === 'ai' ? 'AI 助手已连接' : workspaceMode === 'market' ? '行情数据层已连接' : workspaceMode === 'token-usage' ? 'Token 统计已连接' : statusText;
+		: workspaceMode === 'cockpit' ? '总控台已汇总' : workspaceMode === 'monitor' ? '监控引擎已就绪' : workspaceMode === 'reviews' ? '复盘资料库已连接' : workspaceMode === 'stock-ai' ? '标的分析引擎已连接' : workspaceMode === 'portfolio-inspection' ? '持仓巡检引擎已连接' : workspaceMode === 'ai' ? 'AI 助手已连接' : workspaceMode === 'market' ? '行情数据层已连接' : workspaceMode === 'kline' ? 'K 线数据层已连接' : workspaceMode === 'token-usage' ? 'Token 统计已连接' : statusText;
 	const themeSourceStatus = overviewMeta?.source === 'theme-radar:fusion'
 		? overviewMeta.carry_forward ? '行业趋势 · 开盘啦衰减融合' : '行业趋势 · 开盘啦融合'
 		: overviewMeta?.source === 'duanxianxia:kaipanla'
@@ -485,9 +494,9 @@ export function App() {
 			: '行业趋势强度';
 	const currentSubStatus = workspaceMode === 'limit-up'
 		? limitUpData ? `${limitUpData.current.trade_date} · ${limitUpData.session_status} · ${limitUpData.meta.source.includes('duanxianxia') ? '开盘啦涨停池' : '东方财富兜底'} · ${limitUpData.concept_status === 'ready' ? '题材已归因' : limitUpState === 'loading' ? '题材补充中' : '题材暂不完整'}` : '开盘啦涨停池优先'
-		: workspaceMode === 'cockpit' ? '指数 · 情绪 · 持仓 · 数据源 · 各模块独立更新' : workspaceMode === 'monitor' ? '规则触发 · 盘中异动 · 持仓止盈止损 · 各 Tab 独立轮询' : workspaceMode === 'reviews' ? '雪球 · 淘股吧 · X · 微信公众号' : workspaceMode === 'stock-ai' ? '多周期评分 · 基准超额 · 隔日情景 · 动态风控' : workspaceMode === 'portfolio-inspection' ? '24 小时报告复用 · 组合 AI 评分 · 后台任务' : workspaceMode === 'ai' ? '本机 Agent AI 对话' : workspaceMode === 'market' ? '全球指数 · 行业资金 · 龙虎榜 · 公告研报' : workspaceMode === 'token-usage' ? '模型输入、输出与功能模块消耗' : themeSourceStatus + ' · ' + streamStatus;
-	const topbarTitle = workspaceMode === 'cockpit' ? 'AI总控台' : workspaceMode === 'themes' ? '趋势题材雷达' : workspaceMode === 'limit-up' ? '短线连板雷达' : workspaceMode === 'reviews' ? '大V复盘日记' : workspaceMode === 'stock-ai' ? '股票 / ETF AI 分析' : workspaceMode === 'portfolio-inspection' ? '持仓 AI 巡检' : workspaceMode === 'monitor' ? '监控中心' : workspaceMode === 'market' ? '行情总览' : workspaceMode === 'token-usage' ? 'Token 统计' : 'AI 对话';
-	const topbarDescription = workspaceMode === 'cockpit' ? '今天要处理什么、盯什么、系统替你做了什么' : workspaceMode === 'themes' ? '炒作主线、趋势强度、个股梯队与日 K 联动工作台' : workspaceMode === 'limit-up' ? '连板高度、炒作概念与晋级结构工作台' : workspaceMode === 'reviews' ? '多平台复盘内容、作者观点与原文归档工作台' : workspaceMode === 'stock-ai' ? '股票与场内 ETF 研究、证据对照与条件核验工作台' : workspaceMode === 'portfolio-inspection' ? '逐股研判、集中度识别与组合风险巡检工作台' : workspaceMode === 'monitor' ? '规则触发、盘中异动与持仓止盈止损的统一监控台' : workspaceMode === 'market' ? '从盘面快讯到资金与研究信号的统一行情工作台' : workspaceMode === 'token-usage' ? '按日、按月和功能模块查看模型 Token 消耗' : '';
+		: workspaceMode === 'cockpit' ? '指数 · 情绪 · 持仓 · 数据源 · 各模块独立更新' : workspaceMode === 'monitor' ? '规则触发 · 盘中异动 · 持仓止盈止损 · 各 Tab 独立轮询' : workspaceMode === 'reviews' ? '雪球 · 淘股吧 · X · 微信公众号' : workspaceMode === 'stock-ai' ? '多周期评分 · 基准超额 · 隔日情景 · 动态风控' : workspaceMode === 'portfolio-inspection' ? '24 小时报告复用 · 组合 AI 评分 · 后台任务' : workspaceMode === 'ai' ? '本机 Agent AI 对话' : workspaceMode === 'market' ? '全球指数 · 行业资金 · 龙虎榜 · 公告研报' : workspaceMode === 'kline' ? '沪深 K 线 · 通达信优先 · 东方财富与新浪兜底' : workspaceMode === 'token-usage' ? '模型输入、输出与功能模块消耗' : themeSourceStatus + ' · ' + streamStatus;
+	const topbarTitle = workspaceMode === 'cockpit' ? 'AI总控台' : workspaceMode === 'themes' ? '趋势题材雷达' : workspaceMode === 'limit-up' ? '短线连板雷达' : workspaceMode === 'reviews' ? '大V复盘日记' : workspaceMode === 'stock-ai' ? '股票 / ETF AI 分析' : workspaceMode === 'portfolio-inspection' ? '持仓 AI 巡检' : workspaceMode === 'monitor' ? '监控中心' : workspaceMode === 'market' ? '行情总览' : workspaceMode === 'kline' ? 'K 线工作台' : workspaceMode === 'token-usage' ? 'Token 统计' : 'AI 对话';
+	const topbarDescription = workspaceMode === 'cockpit' ? '今天要处理什么、盯什么、系统替你做了什么' : workspaceMode === 'themes' ? '炒作主线、趋势强度、个股梯队与日 K 联动工作台' : workspaceMode === 'limit-up' ? '连板高度、炒作概念与晋级结构工作台' : workspaceMode === 'reviews' ? '多平台复盘内容、作者观点与原文归档工作台' : workspaceMode === 'stock-ai' ? '股票与场内 ETF 研究、证据对照与条件核验工作台' : workspaceMode === 'portfolio-inspection' ? '逐股研判、集中度识别与组合风险巡检工作台' : workspaceMode === 'monitor' ? '规则触发、盘中异动与持仓止盈止损的统一监控台' : workspaceMode === 'market' ? '从盘面快讯到资金与研究信号的统一行情工作台' : workspaceMode === 'kline' ? '搜索任意股票或 ETF，切换周期，缩放平移查看行情' : workspaceMode === 'token-usage' ? '按日、按月和功能模块查看模型 Token 消耗' : '';
 	const topbarMark = workspaceTopbarMarks[workspaceMode];
 
 	return (
@@ -498,6 +507,7 @@ export function App() {
 				<nav>
 					<button type="button" className={workspaceMode === 'cockpit' ? 'active' : ''} onClick={() => switchWorkspace('cockpit')} title="AI总控台"><Target size={18} /><span>AI总控台</span></button>
 					<button type="button" className={workspaceMode === 'reviews' ? 'active' : ''} onClick={() => switchWorkspace('reviews')} title="大V复盘日记"><BookOpen size={18} /><span>大V复盘日记</span></button>
+					<button type="button" className={workspaceMode === 'kline' ? 'active' : ''} onClick={() => switchWorkspace('kline')} title="K线"><CandlestickIcon size={18} /><span>K线</span></button>
 					<button type="button" className={workspaceMode === 'stock-ai' ? 'active' : ''} onClick={() => switchWorkspace('stock-ai')} title="个股分析"><BrainCircuit size={18} /><span>个股分析</span></button>
 					<button type="button" className={workspaceMode === 'portfolio-inspection' ? 'active' : ''} onClick={() => switchWorkspace('portfolio-inspection')} title="持仓AI巡检"><WalletCards size={18} /><span>持仓AI巡检</span></button>
 					<button type="button" className={workspaceMode === 'monitor' ? 'active' : ''} onClick={() => switchWorkspace('monitor')} title="监控中心"><Radar size={18} /><span>监控中心</span></button>
@@ -777,11 +787,11 @@ export function App() {
 
 				</aside>
 			</div>
-			</> : workspaceMode === 'limit-up' ? <LimitUpWorkspace config={config} data={limitUpData} state={limitUpState} error={limitUpError} emotionData={marketEmotionData} emotionState={marketEmotionState} emotionError={marketEmotionError} progress={limitUp.ladder.progress} onRefresh={refreshLimitUpWorkspace} onOpenMastery={() => setMasteryOpen(true)} /> : workspaceMode === 'reviews' ? <ReviewDiary onOpenNotificationSettings={() => { setSettingsInitialSection('notifications'); setSettingsOpen(true); }} config={config} refreshKey={reviewRefreshKey} /> : workspaceMode === 'stock-ai' ? <StockAIAnalysisWorkspace config={config} refreshKey={stockAIRefreshKey} mode={stockAIWorkspaceMode} onModeChange={setStockAIWorkspaceMode} initialAnalysis={stockAIInitialAnalysis} onInitialAnalysisConsumed={() => setStockAIInitialAnalysis(null)} onAskAI={askStockAnalysisAI} onOpenSettings={() => setSettingsOpen(true)} /> : workspaceMode === 'portfolio-inspection' ? <PortfolioInspectionWorkspace onOpenNotificationSettings={() => { setSettingsInitialSection('notifications'); setSettingsOpen(true); }} config={config} refreshKey={portfolioInspectionRefreshKey} onOpenSettings={() => setSettingsOpen(true)} onOpenStockAnalysis={openPortfolioStockAnalysis} /> : workspaceMode === 'monitor' ? <MonitorWorkspace config={config} refreshKey={monitorRefreshKey} onOpenMarketIndexes={() => switchWorkspace('market', 'core-indexes')} /> : workspaceMode === 'market' ? <MarketOverviewWorkspace config={config} refreshKey={marketRefreshKey} onAskAI={askMarketAI} /> : <AIChatWorkspace config={config} refreshKey={aiRefreshKey} initialPrompt={aiPrefill} initialAnalysisID={aiAnalysisID} onInitialPromptConsumed={() => { setAIPrefill(''); setAIAnalysisID(undefined); }} onOpenSettings={() => setSettingsOpen(true)} />}
+			</> : workspaceMode === 'limit-up' ? <LimitUpWorkspace config={config} data={limitUpData} state={limitUpState} error={limitUpError} emotionData={marketEmotionData} emotionState={marketEmotionState} emotionError={marketEmotionError} progress={limitUp.ladder.progress} onRefresh={refreshLimitUpWorkspace} onOpenMastery={() => setMasteryOpen(true)} /> : workspaceMode === 'reviews' ? <ReviewDiary onOpenNotificationSettings={() => { setSettingsInitialSection('notifications'); setSettingsOpen(true); }} config={config} refreshKey={reviewRefreshKey} /> : workspaceMode === 'stock-ai' ? <StockAIAnalysisWorkspace config={config} refreshKey={stockAIRefreshKey} mode={stockAIWorkspaceMode} onModeChange={setStockAIWorkspaceMode} initialAnalysis={stockAIInitialAnalysis} onInitialAnalysisConsumed={() => setStockAIInitialAnalysis(null)} onAskAI={askStockAnalysisAI} onOpenSettings={() => setSettingsOpen(true)} /> : workspaceMode === 'portfolio-inspection' ? <PortfolioInspectionWorkspace onOpenNotificationSettings={() => { setSettingsInitialSection('notifications'); setSettingsOpen(true); }} config={config} refreshKey={portfolioInspectionRefreshKey} onOpenSettings={() => setSettingsOpen(true)} onOpenStockAnalysis={openPortfolioStockAnalysis} /> : workspaceMode === 'monitor' ? <MonitorWorkspace config={config} refreshKey={monitorRefreshKey} onOpenMarketIndexes={() => switchWorkspace('market', 'core-indexes')} /> : workspaceMode === 'market' ? <MarketOverviewWorkspace config={config} refreshKey={marketRefreshKey} onAskAI={askMarketAI} /> : workspaceMode === 'kline' ? <KLineWorkspace config={config} refreshKey={klineRefreshKey} /> : <AIChatWorkspace config={config} refreshKey={aiRefreshKey} initialPrompt={aiPrefill} initialAnalysisID={aiAnalysisID} onInitialPromptConsumed={() => { setAIPrefill(''); setAIAnalysisID(undefined); }} onOpenSettings={() => setSettingsOpen(true)} />}
 
 			<footer className="data-footer">
 				<div><Wifi size={15} aria-hidden="true" /><span>{config?.backendUrl || '连接本地数据服务中'}</span></div>
-					<div><Radio size={15} aria-hidden="true" /><span>{workspaceMode === 'cockpit' ? 'AI 总控台各卡片标注数据源与更新时间 · AI 总控简报只读取页面已加载的汇总数据，不构成投资建议' : workspaceMode === 'themes' ? '题材与龙一至龙五：开盘啦 · 实时行情：新浪 · 沪深 K 线与领导力：通达信优先' : workspaceMode === 'limit-up' ? '当日涨停池与逐股题材：开盘啦优先 · 历史梯队、缺失股票与行情字段：东方财富补充 · 默认剔除ST' : workspaceMode === 'reviews' ? '复盘文章：本地 SQLite 归档 · 原文观点不代表系统结论' : workspaceMode === 'stock-ai' ? '沪深股票 K 线：通达信优先 · ETF 行情：东方财富/新浪 · ETF 档案与净值：天天基金 · AI 基于冻结证据研究' : workspaceMode === 'portfolio-inspection' ? '复用成功个股研究 · AI 按统一标准评估组合 · 事实与评分均可追溯' : workspaceMode === 'monitor' ? '行情与快照：东方财富/新浪 · 异动口径：交易所异常波动标准 · 通知：飞书/钉钉 · 提示不构成投资建议' : workspaceMode === 'market' ? '沪深指数：通达信优先 · 行业强度：腾讯/东方财富 · 资金与领涨标的：新浪/东方财富 · 龙虎榜、公告与研报：东方财富 · 盘面快讯：财联社 · AI 只读取带时间和来源的证据' : workspaceMode === 'token-usage' ? '真实用量来自模型返回的 usage · 本地估算单独记录，不并入真实总量' : '模型请求由本地后端转发 · API Key 不会暴露给页面 · 对话历史保存在当前设备'}</span></div>
+					<div><Radio size={15} aria-hidden="true" /><span>{workspaceMode === 'cockpit' ? 'AI 总控台各卡片标注数据源与更新时间 · AI 总控简报只读取页面已加载的汇总数据，不构成投资建议' : workspaceMode === 'themes' ? '题材与龙一至龙五：开盘啦 · 实时行情：新浪 · 沪深 K 线与领导力：通达信优先' : workspaceMode === 'limit-up' ? '当日涨停池与逐股题材：开盘啦优先 · 历史梯队、缺失股票与行情字段：东方财富补充 · 默认剔除ST' : workspaceMode === 'reviews' ? '复盘文章：本地 SQLite 归档 · 原文观点不代表系统结论' : workspaceMode === 'stock-ai' ? '沪深股票 K 线：通达信优先 · ETF 行情：东方财富/新浪 · ETF 档案与净值：天天基金 · AI 基于冻结证据研究' : workspaceMode === 'portfolio-inspection' ? '复用成功个股研究 · AI 按统一标准评估组合 · 事实与评分均可追溯' : workspaceMode === 'monitor' ? '行情与快照：东方财富/新浪 · 异动口径：交易所异常波动标准 · 通知：飞书/钉钉 · 提示不构成投资建议' : workspaceMode === 'market' ? '沪深指数：通达信优先 · 行业强度：腾讯/东方财富 · 资金与领涨标的：新浪/东方财富 · 龙虎榜、公告与研报：东方财富 · 盘面快讯：财联社 · AI 只读取带时间和来源的证据' : workspaceMode === 'token-usage' ? '真实用量来自模型返回的 usage · 本地估算单独记录，不并入真实总量' : workspaceMode === 'kline' ? '沪深 K 线：通达信优先 · 东方财富与新浪兜底 · 行情仅供研究，不构成投资建议' : '模型请求由本地后端转发 · API Key 不会暴露给页面 · 对话历史保存在当前设备'}</span></div>
 			</footer>
 			</div>
 			{masteryOpen && <TradingMasteryDialog config={config} onAskAI={askMasteryAI} onClose={closeMastery} />}
