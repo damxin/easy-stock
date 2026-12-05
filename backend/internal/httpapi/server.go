@@ -32,6 +32,7 @@ import (
 	marketoverviewprovider "easy-stock/backend/internal/providers/marketoverview"
 	"easy-stock/backend/internal/providers/mysqldb"
 	"easy-stock/backend/internal/providers/sina"
+	"easy-stock/backend/internal/providers/tdx"
 	"easy-stock/backend/internal/providers/tencent"
 	"easy-stock/backend/internal/review"
 	"easy-stock/backend/internal/runtimelog"
@@ -44,6 +45,7 @@ import (
 )
 
 type Server struct {
+	portfolioFX              portfolioFXRates
 	monitor                  *monitor.Engine
 	monitorStore             *monitor.Store
 	monitorPreferences       *monitor.PreferencesStore
@@ -64,6 +66,8 @@ type Server struct {
 	realtimeProvider         RealtimeProvider
 	kLinePrimary             KLineProvider
 	kLineFallback            KLineProvider
+	marketKLine              KLineProvider
+	hongKongFinancials       HongKongFinancialProvider
 	newsProvider             NewsProvider
 	stockNewsSearch          StockNewsSearchProvider
 	sectorMap                SectorMapProvider
@@ -149,6 +153,8 @@ func NewServer(config any) *Server {
 	sinaClient := sina.NewClient()
 	eastMoneyClient := eastmoney.NewClient(eastMoneyDesktopOptions()...)
 	tencentClient := tencent.NewClient()
+	tdxClient := tdx.NewClient()
+	adjustedBars := newKLineChain(tdxClient, eastMoneyClient)
 	if cfg.ETF == nil {
 		cfg.ETF = fund.NewClient()
 		if cfg.ETFDirectionMarket == nil {
@@ -203,12 +209,21 @@ func NewServer(config any) *Server {
 				// 本地库缺失的标的（北交所等）落到东财，东财再失败落新浪。
 				cfg.KLineFallback = newKLineChain(eastMoneyClient, sinaClient)
 			}
-		} else {
-			cfg.KLinePrimary = eastMoneyClient
 		}
+	}
+	stockBarSources := []KLineProvider{cfg.KLinePrimary}
+	if cfg.KLinePrimary == nil {
+		stockBarSources = []KLineProvider{tdxClient, eastMoneyClient}
+		cfg.KLinePrimary = adjustedBars
 	}
 	if cfg.KLineFallback == nil {
 		cfg.KLineFallback = sinaClient
+	}
+	if cfg.HongKongKLine == nil {
+		cfg.HongKongKLine = tencentClient
+	}
+	if cfg.HongKongFinancials == nil {
+		cfg.HongKongFinancials = eastMoneyClient
 	}
 	if cfg.News == nil {
 		if cfg.StockNews == nil {
@@ -259,7 +274,7 @@ func NewServer(config any) *Server {
 	}
 	if cfg.MarketOverview == nil {
 		cfg.MarketOverview = marketoverviewprovider.New(eastMoneyClient, tencentClient, tencentClient, sinaClient,
-			marketoverviewprovider.WithSecondaryIndexFallback(sinaClient))
+			marketoverviewprovider.WithDomesticIndexes(tdxClient), marketoverviewprovider.WithSecondaryIndexFallback(sinaClient))
 	}
 	if cfg.SectorMap == nil {
 		mapper := sector.NewMapper(
@@ -416,9 +431,10 @@ func NewServer(config any) *Server {
 			Client:  cfg.ReviewHTTP,
 		})
 	}
+	aStockBars := newKLineChain(append(stockBarSources, cfg.KLineFallback)...)
 	s := &Server{
 		stockSuggest:            eastMoneyClient,
-		sourceHealth:            newSourceHealthCache(cfg.DuanxianxiaBaseURL, eastMoneyClient, sinaClient, tencentClient, clsClient, mysqlKLine),
+		sourceHealth:            newSourceHealthCache(cfg.DuanxianxiaBaseURL, eastMoneyClient, sinaClient, tencentClient, clsClient, aStockBars, mysqlKLine),
 		etfUnderlyingFinancials: cfg.ETFUnderlyingFinancials, etfUnderlyingValuation: cfg.ETFUnderlyingValuation,
 		etfDirectionMarket: cfg.ETFDirectionMarket, etfExecution: cfg.ETFExecution, etfProvider: cfg.ETF, etfKLinePrimary: cfg.ETFKLinePrimary, etfKLineFallback: cfg.ETFKLineFallback,
 		mux:                      http.NewServeMux(),
@@ -426,6 +442,8 @@ func NewServer(config any) *Server {
 		realtimeProvider:         cfg.Realtime,
 		kLinePrimary:             cfg.KLinePrimary,
 		kLineFallback:            cfg.KLineFallback,
+		marketKLine:              newMarketKLineChain(cfg.HongKongKLine, aStockBars),
+		hongKongFinancials:       cfg.HongKongFinancials,
 		newsProvider:             cfg.News,
 		stockNewsSearch:          cfg.StockNews,
 		sectorMap:                cfg.SectorMap,
@@ -554,10 +572,12 @@ func NewServer(config any) *Server {
 		sectorRank = flow
 	}
 	s.monitor = monitor.NewEngine(monitor.EngineConfig{
-		Store:              monitorStore,
-		Realtime:           cfg.Realtime,
-		Snapshot:           cfg.MonitorSnapshot,
-		KLine:              newKLineChain(cfg.KLinePrimary, cfg.KLineFallback),
+		Store:    monitorStore,
+		Realtime: cfg.Realtime,
+		Snapshot: cfg.MonitorSnapshot,
+		// 监控中心的日线请求必须和个股分析走同一套市场分流：A 股主备链
+		// 不覆盖港股，纯 A 股链会让自选/持仓里的港股拿不到任何日线。
+		KLine:              s.marketKLine,
 		Index:              cfg.MarketOverview,
 		Inspection:         monitorInspectionSource{server: s},
 		InspectionHoldings: monitorInspectionSource{server: s},
@@ -590,7 +610,7 @@ func NewServer(config any) *Server {
 	s.portfolioExpectation = portfolioinspection.NewExpectationService(cfg.PortfolioStore, cfg.ReviewStore, usageGateway, s.analyzeStock, cfg.Logger, s.analyzeHoldingResearch)
 	s.themeIndex = cfg.ThemeIndex
 	if s.themeIndex == nil {
-		history := &themeIndexHistory{primary: eastMoneyClient, fallback: tencentClient}
+		history := &themeIndexHistory{primary: adjustedDailyBars{adjustedBars}, fallback: tencentClient}
 		s.themeIndex = themeindex.New(themeindex.Config{
 			Boards: eastMoneyClient,
 			Resolve: func(ctx context.Context, theme, snapshot string) (foundation.ThemeIndexTarget, error) {
@@ -985,6 +1005,10 @@ func (s *Server) realtime(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	if r.URL.Query().Get("account_currency") == "CNY" {
+		quotes = append([]foundation.Quote(nil), quotes...)
+		s.portfolioFX.apply(r.Context(), quotes)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": quotes})
 }
 
@@ -1080,16 +1104,11 @@ func (s *Server) klineBatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loadKLine(ctx context.Context, symbol string, period string, limit int) ([]foundation.KLine, error) {
-	lines, err := s.kLinePrimary.KLine(ctx, symbol, period, limit)
-	// 空结果同样降级：主源（本地 MySQL）可能没有该标的（如北交所股票），
-	// 与 realtimeFallback/klineChain 的"空 = 失败"语义一致。
-	if err == nil && len(lines) > 0 {
-		return normalizeKLinePeriod(lines, period), nil
+	provider := s.marketKLine
+	if provider == nil {
+		provider = newMarketKLineChain(nil, newKLineChain(s.kLinePrimary, s.kLineFallback))
 	}
-	if err == nil && ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	lines, err = s.kLineFallback.KLine(ctx, symbol, period, limit)
+	lines, err := provider.KLine(ctx, symbol, period, limit)
 	if err != nil {
 		return nil, err
 	}

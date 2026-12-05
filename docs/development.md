@@ -12,6 +12,7 @@
 - [测试](#测试)
 - [构建与桌面打包](#构建与桌面打包)
 - [本地数据与日志](#本地数据与日志)
+- [港股支持范围](#港股支持范围)
 - [相关技术文档](#相关技术文档)
 - [常见问题](#常见问题)
 
@@ -30,7 +31,7 @@
 
 | 工具 | 使用场景 |
 | --- | --- |
-| Python 3.11 与 `uv` | 准备包含 Hermes 的桌面发布包 |
+| `uv` 与 `curl` | 准备 Hermes 运行时，`uv` 会安装所需的 Python 3.14 |
 | Hermes Runtime | 本地调试 AI 对话、文章分析、每日共识和模型连接 |
 | macOS `hdiutil` | 生成 macOS DMG |
 | PowerShell | 生成 Windows 发布压缩包 |
@@ -160,13 +161,21 @@ Electron 桌面模式
 
 ### Hermes 开发配置
 
+`npm run dev:desktop` 会自动准备 Hermes。用 `npm run restart` 或 `npm run dev:backend` 调试 AI 功能时，先在仓库根目录准备运行时，再启动后端。
+
+```bash
+node desktop/scripts/ensure-hermes-runtime.mjs
+```
+
+默认运行时位于 `desktop/resources/hermes-runtime`。需要自定义位置时，可以设置以下变量。
+
 ```bash
 export A_STOCK_HERMES_RUNTIME_ROOT=/absolute/path/to/hermes-runtime
 export A_STOCK_HERMES_HOME="$PWD/.runtime/hermes-home"
 export A_STOCK_HERMES_WORKDIR="$PWD/.runtime/hermes-workspace"
 ```
 
-可选的 `A_STOCK_HERMES_PYTHON` 用于指定 Runtime 中的 Python。随后在应用的「系统设置 → 模型服务」中配置服务商、模型、Base URL 和 API Key。
+默认使用运行时自带的 Python 启动入口。若通过 `A_STOCK_HERMES_PYTHON` 指定其他 Python，该解释器须能加载 Hermes 源码和依赖。随后在应用的「系统设置 → 模型服务」中配置服务商、模型、Base URL 和 API Key。
 
 模型 API Key 只应保存在 Hermes Home 的 `.env` 中。不要把 `.runtime`、数据库、Cookie、浏览器状态、设置文件或任何密钥提交到 Git。
 
@@ -230,7 +239,7 @@ npm run prepare:desktop-package
 HERMES_RUNTIME_SOURCE=/absolute/path/to/hermes-runtime npm run prepare:desktop-package
 ```
 
-未指定 Runtime 来源时，脚本会通过 `uv` 创建 Python 3.11 可迁移环境并安装项目锁定的 Hermes 版本。
+未指定 Runtime 来源时，脚本会通过 `uv` 创建 Python 3.14 可迁移环境并安装项目锁定的 Hermes 版本。
 
 ### macOS
 
@@ -287,6 +296,18 @@ Go 后端在未显式配置路径时，会使用操作系统用户配置目录�
 
 可使用 `A_STOCK_USER_DATA_DIR` 覆盖 Electron 用户数据目录。清理这些目录会删除本机配置、登录态和历史数据，操作前应先备份。
 
+## 港股支持范围
+
+| 能力 | 港股口径 |
+| --- | --- |
+| 搜索 | 个股分析、持仓和监控共用代码解析与候选合并。本地目录保留 A 股及 ETF，东财 suggest 补充港股。按名称搜索可同时选 A 股或 H 股。五位代码、`00700.HK` 和 `HK00700` 均指向同一港股。 |
+| 行情与证券类型 | 港股优先腾讯，按证券读取交易币种、每手股数和股票／基金类型。缺少港股报价时尝试新浪 `rt_hk`。港股 ETF 可查询行情和监控；公司研究要求已核实的股票类型。 |
+| K 线与基准 | HTTP 和监控共用市场路由。港股使用腾讯 `hkfqkline` 的前复权序列，日线保留成交量、成交额与换手率。相对强度和偏离值对照恒生指数。 |
+| 财报 | 按证券与报告期关联东财 `RPT_HKF10_FN_INCOME` 和 `RPT_HKF10_FN_MAININDICATOR`。收入、股东应占溢利及每股基本盈利使用利润表原币；主指标表提供比率。腾讯以港元交易，财报金额以人民币披露。 |
+| 价格与异动预警 | 港股按香港时间 09:30–12:00、13:00–16:00 运行。日历包含 2025–2027 年港股休市日及半日市。个股偏离预警用同一交易日的日线，可在内地休市时触发。页面列出的港股异动阈值仅供观察。 |
+| 研究边界 | 港股跳过 A 股涨跌停、连板、题材及市场情绪。适用范围写入研究快照，已请求的数据源异常记入采集缺口。港股主营资料尚未接入。 |
+| 人民币持仓 | 原币价格乘以股数和人民币参考汇率，得到持仓市值与巡检权重。人民币柜台直接使用原价。港元和美元汇率来自 Frankfurter 发布的 ECB 日参考价，界面显示汇率日期。缺少有效币种或七天内的汇率时，相应估值待补齐。成本按相同汇率换算，持仓盈亏仅反映标的价格变动。 |
+
 ## 相关技术文档
 
 - [后端架构](../backend/docs/architecture.md)
@@ -322,7 +343,7 @@ tail -f .runtime/backend.log
 
 ### AI 功能不可用
 
-确认 `A_STOCK_HERMES_RUNTIME_ROOT` 指向完整 Runtime，并在设置页执行模型连接测试。更详细的运行链路和密钥规则见 [Hermes 集成文档](../backend/docs/hermes-integration.md)。
+如果报错提示 Hermes 未就绪或无法加载 `providers`，请检查 `A_STOCK_HERMES_RUNTIME_ROOT` 和 `A_STOCK_HERMES_PYTHON`。使用默认运行时的源码开发环境可以取消这两项覆盖，重新运行 `node desktop/scripts/ensure-hermes-runtime.mjs` 并重启后端。桌面安装版的运行时损坏时，请重新安装对应架构的安装包。恢复后，在「系统设置 → 模型服务」中执行连接测试。[Hermes 集成文档](../backend/docs/hermes-integration.md)
 
 ### 行情或题材数据暂时为空
 

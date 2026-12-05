@@ -31,7 +31,7 @@ import {
 	WalletCards,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { sourceHealthSummary, sourceStatusLabel } from './lib/source-health';
+import { sourceSummaryLabel, sourceHealthSummary, sourceStatusLabel } from './lib/source-health';
 import {
 	BackendConfig,
 	KLine,
@@ -485,7 +485,7 @@ export function App() {
 			: '行业趋势强度';
 	const currentSubStatus = workspaceMode === 'limit-up'
 		? limitUpData ? `${limitUpData.current.trade_date} · ${limitUpData.session_status} · ${limitUpData.meta.source.includes('duanxianxia') ? '开盘啦涨停池' : '东方财富兜底'} · ${limitUpData.concept_status === 'ready' ? '题材已归因' : limitUpState === 'loading' ? '题材补充中' : '题材暂不完整'}` : '开盘啦涨停池优先'
-		: workspaceMode === 'cockpit' ? '指数 · 情绪 · 持仓 · 数据源 · 各模块独立更新' : workspaceMode === 'monitor' ? '规则触发 · 盘中异动 · 持仓止盈止损 · 各 Tab 独立轮询' : workspaceMode === 'reviews' ? '雪球 · 淘股吧 · 微信公众号' : workspaceMode === 'stock-ai' ? '多周期评分 · 基准超额 · 隔日情景 · 动态风控' : workspaceMode === 'portfolio-inspection' ? '24 小时报告复用 · 组合 AI 评分 · 后台任务' : workspaceMode === 'ai' ? '本机 Agent AI 对话' : workspaceMode === 'market' ? '全球指数 · 行业资金 · 龙虎榜 · 公告研报' : workspaceMode === 'token-usage' ? '模型输入、输出与功能模块消耗' : themeSourceStatus + ' · ' + streamStatus;
+		: workspaceMode === 'cockpit' ? '指数 · 情绪 · 持仓 · 数据源 · 各模块独立更新' : workspaceMode === 'monitor' ? '规则触发 · 盘中异动 · 持仓止盈止损 · 各 Tab 独立轮询' : workspaceMode === 'reviews' ? '雪球 · 淘股吧 · X · 微信公众号' : workspaceMode === 'stock-ai' ? '多周期评分 · 基准超额 · 隔日情景 · 动态风控' : workspaceMode === 'portfolio-inspection' ? '24 小时报告复用 · 组合 AI 评分 · 后台任务' : workspaceMode === 'ai' ? '本机 Agent AI 对话' : workspaceMode === 'market' ? '全球指数 · 行业资金 · 龙虎榜 · 公告研报' : workspaceMode === 'token-usage' ? '模型输入、输出与功能模块消耗' : themeSourceStatus + ' · ' + streamStatus;
 	const topbarTitle = workspaceMode === 'cockpit' ? 'AI总控台' : workspaceMode === 'themes' ? '趋势题材雷达' : workspaceMode === 'limit-up' ? '短线连板雷达' : workspaceMode === 'reviews' ? '大V复盘日记' : workspaceMode === 'stock-ai' ? '股票 / ETF AI 分析' : workspaceMode === 'portfolio-inspection' ? '持仓 AI 巡检' : workspaceMode === 'monitor' ? '监控中心' : workspaceMode === 'market' ? '行情总览' : workspaceMode === 'token-usage' ? 'Token 统计' : 'AI 对话';
 	const topbarDescription = workspaceMode === 'cockpit' ? '今天要处理什么、盯什么、系统替你做了什么' : workspaceMode === 'themes' ? '炒作主线、趋势强度、个股梯队与日 K 联动工作台' : workspaceMode === 'limit-up' ? '连板高度、炒作概念与晋级结构工作台' : workspaceMode === 'reviews' ? '多平台复盘内容、作者观点与原文归档工作台' : workspaceMode === 'stock-ai' ? '股票与场内 ETF 研究、证据对照与条件核验工作台' : workspaceMode === 'portfolio-inspection' ? '逐股研判、集中度识别与组合风险巡检工作台' : workspaceMode === 'monitor' ? '规则触发、盘中异动与持仓止盈止损的统一监控台' : workspaceMode === 'market' ? '从盘面快讯到资金与研究信号的统一行情工作台' : workspaceMode === 'token-usage' ? '按日、按月和功能模块查看模型 Token 消耗' : '';
 	const topbarMark = workspaceTopbarMarks[workspaceMode];
@@ -553,7 +553,7 @@ export function App() {
 				<div
 					className="source-health-summary"
 					tabIndex={0}
-					aria-label={`数据源状态，${sourceSummary.healthy} 个探测通过，${sourceSummary.failed.length} 个异常，${sourceSummary.unknown} 个未检测`}
+					aria-label={`数据源状态，${sourceSummaryLabel(sourceSummary)}`}
 				>
 					<Database size={16} aria-hidden="true" />
 					<span>数据源</span>
@@ -561,13 +561,13 @@ export function App() {
 					<div className="source-health-popover" role="tooltip">
 						<header>
 							<div><strong>数据源状态</strong><span>轻量接口探测 · 缓存 1 分钟 · 预留源不计入</span></div>
-							<em>{sourceSummary.healthy} 通过 · {sourceSummary.failed.length} 异常 · {sourceSummary.unknown} 未检测</em>
+							<em>{sourceSummaryLabel(sourceSummary)}</em>
 						</header>
 						<div className="source-health-list">
 							{sources.map((source) => (
-								<div className={source.ok ? 'healthy' : 'unhealthy'} key={source.id}>
+								<div className={source.status === 'partial' ? 'partial' : source.ok ? 'healthy' : 'unhealthy'} key={source.id}>
 									<i aria-hidden="true" />
-									<span><strong>{source.name}</strong><small>{sourceCategoryLabel(source.category)}</small></span>
+									<span><strong>{source.name}</strong><small>{(source.status === 'partial' || source.id === 'cn-kline') && source.probe_summary ? source.probe_summary : sourceCategoryLabel(source.category)}</small></span>
 									<em title={source.message || sourceStatusLabel(source)}>{sourceStatusLabel(source)}</em>
 								</div>
 							))}
@@ -781,7 +781,7 @@ export function App() {
 
 			<footer className="data-footer">
 				<div><Wifi size={15} aria-hidden="true" /><span>{config?.backendUrl || '连接本地数据服务中'}</span></div>
-					<div><Radio size={15} aria-hidden="true" /><span>{workspaceMode === 'cockpit' ? 'AI 总控台各卡片标注数据源与更新时间 · AI 总控简报只读取页面已加载的汇总数据，不构成投资建议' : workspaceMode === 'themes' ? '题材与龙一至龙五：开盘啦 · 实时行情：新浪 · K线与领导力：东方财富/新浪' : workspaceMode === 'limit-up' ? '当日涨停池与逐股题材：开盘啦优先 · 历史梯队、缺失股票与行情字段：东方财富补充 · 默认剔除ST' : workspaceMode === 'reviews' ? '复盘文章：本地 SQLite 归档 · 原文观点不代表系统结论' : workspaceMode === 'stock-ai' ? '股票与 ETF 行情：东方财富/新浪 · ETF 档案与净值：天天基金 · AI 基于冻结证据研究' : workspaceMode === 'portfolio-inspection' ? '复用成功个股研究 · AI 按统一标准评估组合 · 事实与评分均可追溯' : workspaceMode === 'monitor' ? '行情与快照：东方财富/新浪 · 异动口径：交易所异常波动标准 · 通知：飞书/钉钉 · 提示不构成投资建议' : workspaceMode === 'market' ? '行情与行业强度：腾讯/东方财富 · 资金与领涨标的：新浪/东方财富 · 龙虎榜、公告与研报：东方财富 · 盘面快讯：财联社 · AI 只读取带时间和来源的证据' : workspaceMode === 'token-usage' ? '真实用量来自模型返回的 usage · 本地估算单独记录，不并入真实总量' : '模型请求由本地后端转发 · API Key 不会暴露给页面 · 对话历史保存在当前设备'}</span></div>
+					<div><Radio size={15} aria-hidden="true" /><span>{workspaceMode === 'cockpit' ? 'AI 总控台各卡片标注数据源与更新时间 · AI 总控简报只读取页面已加载的汇总数据，不构成投资建议' : workspaceMode === 'themes' ? '题材与龙一至龙五：开盘啦 · 实时行情：新浪 · 沪深 K 线与领导力：通达信优先' : workspaceMode === 'limit-up' ? '当日涨停池与逐股题材：开盘啦优先 · 历史梯队、缺失股票与行情字段：东方财富补充 · 默认剔除ST' : workspaceMode === 'reviews' ? '复盘文章：本地 SQLite 归档 · 原文观点不代表系统结论' : workspaceMode === 'stock-ai' ? '沪深股票 K 线：通达信优先 · ETF 行情：东方财富/新浪 · ETF 档案与净值：天天基金 · AI 基于冻结证据研究' : workspaceMode === 'portfolio-inspection' ? '复用成功个股研究 · AI 按统一标准评估组合 · 事实与评分均可追溯' : workspaceMode === 'monitor' ? '行情与快照：东方财富/新浪 · 异动口径：交易所异常波动标准 · 通知：飞书/钉钉 · 提示不构成投资建议' : workspaceMode === 'market' ? '沪深指数：通达信优先 · 行业强度：腾讯/东方财富 · 资金与领涨标的：新浪/东方财富 · 龙虎榜、公告与研报：东方财富 · 盘面快讯：财联社 · AI 只读取带时间和来源的证据' : workspaceMode === 'token-usage' ? '真实用量来自模型返回的 usage · 本地估算单独记录，不并入真实总量' : '模型请求由本地后端转发 · API Key 不会暴露给页面 · 对话历史保存在当前设备'}</span></div>
 			</footer>
 			</div>
 			{masteryOpen && <TradingMasteryDialog config={config} onAskAI={askMasteryAI} onClose={closeMastery} />}

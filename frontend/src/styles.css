@@ -1011,6 +1011,8 @@ a:focus-visible {
 .source-health-list span small { overflow: hidden; color: var(--theme-muted, #8290a3); font-size: var(--fs-desc); text-overflow: ellipsis; white-space: nowrap; }
 .source-health-list > div > em { max-width: 10em; overflow: hidden; color: var(--theme-green, #14865f); font-size: var(--fs-caption); font-style: normal; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .source-health-list > div.unhealthy > em { color: var(--theme-red, #d8323d); }
+.source-health-list .partial i { background: var(--theme-amber-solid, #b9770e); box-shadow: 0 0 0 3px var(--theme-amber-soft, #fffaf0); }
+.source-health-list > div.partial > em { color: var(--theme-amber, #b9770e); }
 .source-health-list p { margin: 0; padding: 16px; color: var(--theme-muted, #8290a3); text-align: center; font-size: var(--fs-body); }
 
 .trading-layout {
@@ -4914,6 +4916,7 @@ a:focus-visible {
 .review-subscription-list small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-subscription-list strong { font-size: var(--fs-body); }
 .review-subscription-list small { color: var(--muted); font-size: var(--fs-desc); }
+.review-subscription-list .review-subscription-error { white-space: normal; overflow-wrap: anywhere; color: var(--theme-amber, #a56513); }
 .review-subscription-list button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--theme-surface, #ffffff); color: var(--muted); cursor: pointer; }
 
 .review-layout {

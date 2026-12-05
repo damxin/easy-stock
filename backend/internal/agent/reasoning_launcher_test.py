@@ -70,7 +70,7 @@ class NativeReasoningTests(unittest.TestCase):
 
     def test_minimax_chat_controls_cn_and_global(self):
         for host in ['api.minimaxi.com', 'api.minimax.io']:
-            self.configure('MiniMax-M3.1-Flash-Preview', 'https://' + host + '/v1', values=['low','medium','high','xhigh','max'], wire='minimax')
+            self.configure('MiniMax-M3.1-Flash', 'https://' + host + '/v1', values=['low','medium','high','xhigh','max'], wire='minimax')
             for value in ['low','medium','high','xhigh','max']:
                 body = self.request(value)
                 self.assertEqual(body['reasoning_effort'], value)
@@ -91,7 +91,7 @@ class NativeReasoningTests(unittest.TestCase):
         for model, host, values in [
             ('deepseek-flash','api.deepseek.com',['none','low','high','max']),
             ('kimi-k3','api.moonshot.cn',['low','high','max']),
-            ('MiniMax-M3.1-Flash-Preview','api.minimaxi.com',['low','medium','high','xhigh','max']),
+            ('MiniMax-M3.1-Flash','api.minimaxi.com',['low','medium','high','xhigh','max']),
             ('qwen3.8-max','workspace.cn-beijing.maas.aliyuncs.com',['none','low','medium','xhigh']),
             ('gpt-6.1-sol','api.openai.com',['low','medium','high','xhigh','max']),
             ('vendor-model','custom.example',['low','high']),
@@ -295,6 +295,19 @@ func main() {
         original = self.discovery._find_agent_browser
         bridge.install_browser_adapter()
         self.assertIs(self.discovery._find_agent_browser, original)
+
+
+class RuntimeStartupTests(unittest.TestCase):
+    def test_missing_providers_reports_repair_before_gateway_start(self):
+        launcher = Path(bridge.__file__).resolve()
+        result = subprocess.run(
+            [sys.executable, '-I', '-S', '-B', str(launcher)],
+            env={**os.environ, 'EASY_STOCK_REASONING_POLICY': '{"config":{},"capability":{}}'},
+            capture_output=True, check=True, timeout=15,
+        )
+        params = json.loads(result.stdout)['params']
+        self.assertEqual(params['type'], 'gateway.error')
+        self.assertIn('ensure-hermes-runtime.mjs', params['payload']['message'])
 
 
 class UnattendedOnboardingTests(unittest.TestCase):
