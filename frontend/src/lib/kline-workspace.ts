@@ -1,0 +1,121 @@
+import { KLine } from './backend';
+import { latestTradingDayKLines } from './kline';
+
+export type ChartPeriodKey = 'intraday' | '5m' | '15m' | '30m' | '60m' | 'day' | 'week' | 'month';
+
+export type ChartPeriod = {
+	key: ChartPeriodKey;
+	label: string;
+	// /api/v1/quotes/kline 的 period 参数。
+	apiPeriod: string;
+	// 基准根数，界面上的「加载根数」按倍数放大。
+	baseLimit: number;
+	// 下面两项传给 klinecharts，决定横轴刻度和十字光标的日期格式。
+	span: number;
+	type: 'minute' | 'day' | 'week' | 'month';
+	// intraday 画分时线，candle 画蜡烛。
+	mode: 'intraday' | 'candle';
+};
+
+export const CHART_PERIODS: ChartPeriod[] = [
+	{ key: 'intraday', label: '分时', apiPeriod: '1', baseLimit: 240, span: 1, type: 'minute', mode: 'intraday' },
+	{ key: '5m', label: '5分', apiPeriod: '5', baseLimit: 960, span: 5, type: 'minute', mode: 'candle' },
+	{ key: '15m', label: '15分', apiPeriod: '15', baseLimit: 960, span: 15, type: 'minute', mode: 'candle' },
+	{ key: '30m', label: '30分', apiPeriod: '30', baseLimit: 960, span: 30, type: 'minute', mode: 'candle' },
+	{ key: '60m', label: '60分', apiPeriod: '60', baseLimit: 960, span: 60, type: 'minute', mode: 'candle' },
+	{ key: 'day', label: '日K', apiPeriod: 'day', baseLimit: 800, span: 1, type: 'day', mode: 'candle' },
+	{ key: 'week', label: '周K', apiPeriod: 'week', baseLimit: 520, span: 1, type: 'week', mode: 'candle' },
+	{ key: 'month', label: '月K', apiPeriod: 'month', baseLimit: 240, span: 1, type: 'month', mode: 'candle' },
+];
+
+export function findChartPeriod(key: ChartPeriodKey): ChartPeriod {
+	return CHART_PERIODS.find((period) => period.key === key) || CHART_PERIODS[5];
+}
+
+// 缓存键按后端地址区分：连到另一个后端就是另一份数据。
+export function klineRequestKey(backendUrl: string, symbol: string, period: ChartPeriod, limit: number) {
+	return `${backendUrl}|${symbol}|${period.apiPeriod}|${limit}`;
+}
+
+// ChartBar 在后端 K 线上补一个 timestamp（UTC 毫秒），这是 klinecharts 需要的时间格式。
+export type ChartBar = KLine & { timestamp: number };
+
+// prepareChartLines 按周期整理后端返回的 K 线：分时只保留最新交易日。
+export function prepareChartLines(lines: KLine[], period: ChartPeriod): KLine[] {
+	return period.mode === 'intraday' ? latestTradingDayKLines(lines) : lines;
+}
+
+// toChartBars 把 K 线转成图表数据：按时间升序，同一时间保留最后一根，丢弃价格无效的 bar。
+export function toChartBars(lines: KLine[]): ChartBar[] {
+	const byTime = new Map<number, ChartBar>();
+	for (const line of lines) {
+		const timestamp = new Date(line.time).getTime();
+		const prices = [line.open, line.high, line.low, line.close];
+		if (!Number.isFinite(timestamp) || !prices.every((price) => Number.isFinite(price) && price > 0)) continue;
+		byTime.set(timestamp, { ...line, timestamp });
+	}
+	return [...byTime.values()].sort((left, right) => left.timestamp - right.timestamp);
+}
+
+// ETF 报价到三位小数，股票到两位；按实际出现的小数位判断。
+export function pricePrecisionOf(bars: ChartBar[]): number {
+	const threeDecimals = (price: number) => Math.abs(price * 100 - Math.round(price * 100)) > 1e-6;
+	return bars.some((bar) => threeDecimals(bar.close) || threeDecimals(bar.open)) ? 3 : 2;
+}
+
+const sourceLabels: Array<[prefix: string, label: string]> = [
+	['mysql:raw', '本地行情库 · 不复权'],
+	['tq', '通达信TQ · 本地客户端'],
+	['eastmoney', '东方财富 · 前复权'],
+	['tencent:qfq-kline', '腾讯 · 前复权'],
+	['sina', '新浪'],
+];
+
+// klineSourceLabel 说明当前 K 线来自哪里、什么复权口径：取出现最多的来源，忽略实时补出来的最后一根。
+// 后端配了本地行情库时，日 / 周 / 月线和 5 分钟是不复权，其余分钟周期回落到东方财富的前复权，口径并不统一。
+export function klineSourceLabel(lines: KLine[]): string {
+	const counts = new Map<string, number>();
+	for (const line of lines) {
+		const source = line.meta?.source || '';
+		if (!source || source.startsWith('realtime:')) continue;
+		counts.set(source, (counts.get(source) || 0) + 1);
+	}
+	const source = [...counts.entries()].sort((left, right) => right[1] - left[1])[0]?.[0];
+	if (!source) return '';
+	const known = sourceLabels.find(([prefix]) => source === prefix || source.startsWith(`${prefix}:`));
+	return known ? known[1] : source;
+}
+
+// barChangePercent 取这根 K 线的涨跌幅：优先用接口给的值，否则相对前一根收盘（或昨收）计算。
+export function barChangePercent(bars: ChartBar[], index: number): number {
+	const bar = bars[index];
+	if (!bar) return NaN;
+	if (bar.change_percent != null && Number.isFinite(bar.change_percent)) return bar.change_percent;
+	const base = bar.previous_close && bar.previous_close > 0 ? bar.previous_close : index > 0 ? bars[index - 1].close : NaN;
+	return base > 0 ? ((bar.close - base) / base) * 100 : NaN;
+}
+
+// 叠加层统一按「时间」锚定 K 线，而不是下标：之后往前补历史时下标会变，时间不会。
+// 缠论接入时的对应关系：笔 / 线段 → polyline，中枢 → rect，分型 / 买卖点 → marker。
+export type ChartOverlay =
+	| { kind: 'polyline'; id: string; points: Array<{ time: number; value: number }>; color: string }
+	| { kind: 'rect'; id: string; from: number; to: number; top: number; bottom: number; color: string }
+	| { kind: 'marker'; id: string; time: number; value: number; label: string; color: string; side: 'above' | 'below' };
+
+// extremePointOverlays 标出已加载区间内的最高点和最低点，是叠加层的第一个使用方。
+// 分时图只画收盘价，纵轴也只按收盘价取范围，所以分时要按收盘价找高低点，否则标记会落在图外。
+export function extremePointOverlays(bars: ChartBar[], colors: { high: string; low: string }, field: 'high' | 'close' = 'high'): ChartOverlay[] {
+	const topOf = (bar: ChartBar) => field === 'close' ? bar.close : bar.high;
+	const bottomOf = (bar: ChartBar) => field === 'close' ? bar.close : bar.low;
+	let highIndex = -1;
+	let lowIndex = -1;
+	bars.forEach((bar, index) => {
+		if (highIndex < 0 || topOf(bar) > topOf(bars[highIndex])) highIndex = index;
+		if (lowIndex < 0 || bottomOf(bar) < bottomOf(bars[lowIndex])) lowIndex = index;
+	});
+	if (highIndex < 0 || lowIndex < 0) return [];
+	return [
+		{ kind: 'marker', id: 'range-high', time: bars[highIndex].timestamp, value: topOf(bars[highIndex]), label: '高', color: colors.high, side: 'below' },
+		{ kind: 'marker', id: 'range-low', time: bars[lowIndex].timestamp, value: bottomOf(bars[lowIndex]), label: '低', color: colors.low, side: 'above' },
+	];
+}

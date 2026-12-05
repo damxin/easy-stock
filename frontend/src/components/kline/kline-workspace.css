@@ -1,0 +1,249 @@
+/* K 线工作台：工具栏 + 行情条 + 撑满剩余高度的图表。 */
+.kline-workspace {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-height: 0;
+	width: 100%;
+	max-width: 1840px;
+	margin: 0 auto;
+}
+
+.kline-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px 16px;
+	padding: 12px 16px;
+	border: 1px solid var(--line);
+	border-radius: 12px;
+	background: var(--theme-surface, #ffffff);
+	box-shadow: 0 10px 32px var(--theme-shadow, rgba(30, 52, 78, 0.07));
+}
+
+.kline-search {
+	position: relative;
+	flex: 0 1 280px;
+	min-width: 200px;
+}
+
+.kline-search > label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 36px;
+	padding: 0 12px;
+	border: 1px solid var(--theme-line, #d8e1eb);
+	border-radius: 10px;
+	background: var(--theme-surface-soft, #f8fafc);
+	color: var(--muted);
+}
+
+.kline-search > label:focus-within {
+	border-color: var(--theme-blue-line, #7dafe1);
+	box-shadow: 0 0 0 3px var(--theme-shadow, rgba(36, 118, 210, 0.1));
+}
+
+.kline-search input {
+	flex: 1;
+	min-width: 0;
+	border: 0;
+	outline: 0;
+	background: transparent;
+	color: var(--text);
+	font-size: var(--fs-body);
+}
+
+.kline-search-suggestions {
+	position: absolute;
+	z-index: 30;
+	top: calc(100% + 6px);
+	right: 0;
+	left: 0;
+	max-height: 300px;
+	margin: 0;
+	padding: 4px;
+	overflow: auto;
+	list-style: none;
+	border: 1px solid var(--theme-line, #d8e1eb);
+	border-radius: 10px;
+	background: var(--theme-surface, #ffffff);
+	box-shadow: 0 12px 28px var(--theme-shadow, rgba(30, 52, 78, 0.16));
+}
+
+.kline-search-suggestions button {
+	display: flex;
+	width: 100%;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 8px 10px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text);
+	text-align: left;
+	cursor: pointer;
+}
+
+.kline-search-suggestions button.active { background: var(--theme-blue-soft, #edf5ff); }
+.kline-search-suggestions strong { font-size: var(--fs-body); }
+.kline-search-suggestions small { margin-left: 8px; color: var(--muted); font-size: var(--fs-desc); }
+
+.kline-identity {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	min-width: 0;
+}
+
+.kline-identity h2 {
+	margin: 0;
+	overflow: hidden;
+	color: var(--text);
+	font-size: var(--fs-subtitle);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.kline-identity small { color: var(--muted); font-size: var(--fs-body); }
+.kline-identity strong { color: var(--text); font-family: var(--font-num); font-size: var(--fs-subtitle); white-space: nowrap; }
+.kline-identity em { color: var(--muted); font-family: var(--font-num); font-size: var(--fs-body); font-style: normal; white-space: nowrap; }
+.kline-identity .up { color: var(--up); }
+.kline-identity .down { color: var(--down); }
+
+.kline-periods {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	margin-left: auto;
+}
+
+.kline-periods button {
+	min-width: 52px;
+	height: 31px;
+	padding: 0 10px;
+	border: 1px solid var(--theme-line, #d8e1eb);
+	border-radius: 8px;
+	background: var(--theme-surface, #ffffff);
+	color: var(--muted);
+	font-size: var(--fs-body);
+	font-weight: 700;
+	cursor: pointer;
+}
+
+.kline-periods button:hover { border-color: var(--theme-blue-line, #a9c8e9); background: var(--theme-blue-soft, #edf5ff); color: var(--theme-blue, #17549e); }
+.kline-periods button.active { border-color: var(--theme-blue-line, #2476d2); background: var(--theme-blue-solid, #2476d2); color: var(--theme-on-emphasis, #ffffff); }
+
+.kline-limit {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--muted);
+	font-size: var(--fs-body);
+	white-space: nowrap;
+}
+
+.kline-limit select {
+	height: 31px;
+	padding: 0 8px;
+	border: 1px solid var(--theme-line, #d8e1eb);
+	border-radius: 8px;
+	background: var(--theme-surface, #ffffff);
+	color: var(--text);
+	font-size: var(--fs-body);
+}
+
+.kline-quote {
+	display: grid;
+	grid-template-columns: repeat(9, minmax(0, 1fr));
+	gap: 1px;
+	overflow: hidden;
+	border: 1px solid var(--line-soft);
+	border-radius: 10px;
+	background: var(--line-soft);
+}
+
+.kline-quote > div {
+	display: grid;
+	gap: 3px;
+	min-width: 0;
+	padding: 9px 12px;
+	background: var(--theme-surface-soft, #f8fafc);
+}
+
+.kline-quote span { color: var(--muted); font-size: var(--fs-desc); }
+.kline-quote strong { overflow: hidden; color: var(--text); font-family: var(--font-num); font-size: var(--fs-body); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.kline-quote strong.up { color: var(--up); }
+.kline-quote strong.down { color: var(--down); }
+
+.kline-chart-shell {
+	position: relative;
+	flex: 1 1 460px;
+	min-height: 420px;
+	overflow: hidden;
+	border: 1px solid var(--line);
+	border-radius: 12px;
+	background: var(--theme-surface, #ffffff);
+}
+
+.kline-canvas { position: absolute; inset: 0; }
+
+.kline-chart-state {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	align-content: center;
+	justify-items: center;
+	gap: 10px;
+	padding: 24px;
+	color: var(--muted);
+	font-size: var(--fs-body);
+	text-align: center;
+}
+
+.kline-chart-state.error { color: var(--up); }
+.kline-chart-state strong { color: var(--text); font-size: var(--fs-subtitle); }
+.kline-chart-state span { max-width: 520px; word-break: break-all; }
+.kline-chart-state button { height: 30px; padding: 0 14px; border: 1px solid var(--theme-blue-line, #2476d2); border-radius: 8px; background: var(--theme-blue-solid, #2476d2); color: var(--theme-on-emphasis, #ffffff); cursor: pointer; }
+
+.kline-foot {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 4px 16px;
+	padding: 0 4px;
+	color: var(--muted);
+	font-size: var(--fs-desc);
+}
+
+@media (max-width: 1500px) {
+	.kline-quote { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+@media (max-width: 1100px) {
+	.kline-periods { margin-left: 0; }
+	.kline-quote { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* 宽窗口下 K 线页固定为桌面工作台：图表撑满剩余高度，只有它自己缩放和平移。 */
+@media (min-width: 1101px) {
+	.workspace-frame.workspace-kline {
+		height: 100dvh;
+		min-height: 0;
+		overflow: hidden;
+	}
+
+	.workspace-kline > .app-sidebar { height: 100%; }
+
+	.workspace-kline > .app-shell {
+		display: flex;
+		flex-direction: column;
+		height: 100%;
+		min-height: 0;
+		overflow: hidden;
+	}
+
+	.workspace-kline .kline-workspace { flex: 1 1 auto; }
+}
