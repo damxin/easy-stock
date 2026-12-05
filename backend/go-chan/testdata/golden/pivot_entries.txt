@@ -1,0 +1,25 @@
+### test_pivot_empty
+entry: [11.0, 9.0, 9.5, 8.0, 8.5, 8.2], signals: Some({30: SELL1}), - pivot:
+entry: [8.2, 9.8, 8.8, 10.0], signals: None, - pivot:
+### test_pivot_empty_multi_a0
+entry: [11.0, 9.0, 9.5, 8.0], signals: None, - pivot:
+entry: [8.0, 10.9, 10.0, 12.0, 11.1, 12.0], signals: Some({40: BUY1}), - pivot:
+entry: [12.0, 10.0, 11.0, 9.0, 9.5, 8.0, 8.9, 8.5], signals: Some({75: SELL1}), - pivot:
+entry: [8.5, 9.5, 9.0, 10.0], signals: None, - pivot:
+### test_pivot_1_pivot
+entry: [11.0, 9.0, 9.5, 8.0], signals: None, - pivot:extended: false, [8.0, 8.5, 8.2, 8.8, 8.3, 8.7]
+### test_pivot_1_pivot_3s
+entry: [11.0, 9.0, 9.5, 8.0], signals: Some({55: SELL3}), - pivot:extended: false, [8.0, 8.5, 8.2, 8.8, 8.3, 8.7]
+entry: [8.7, 6.0, 7.0, 5.0], signals: None, - pivot:
+### test_pivot_2_down
+entry: [15.0, 10.0], signals: Some({30: SELL3}), - pivot:extended: false, [10.0, 11.0, 9.0, 10.5]
+entry: [10.5, 8.0], signals: Some({50: SELL3}), - pivot:extended: false, [8.0, 8.5, 7.0, 8.8]
+entry: [8.8, 5.0, 5.5, 4.0], signals: Some({55: BUY1}), - pivot:
+### test_pivot_1_extended
+entry: [15.0, 10.0], signals: None, - pivot:extended: true, [10.0, 12.0, 9.0, 11.0, 8.0, 11.5, 10.2, 11.3, 9.5, 10.8]
+### test_pivot_1_extended_3b
+entry: [15.0, 10.0], signals: Some({55: BUY3}), - pivot:extended: false, [10.0, 12.0, 9.0, 11.0, 8.0, 11.5, 10.2, 11.3, 9.5]
+entry: [9.5, 14.0], signals: None, - pivot:
+### sample
+poles: []
+stained poles: []
