@@ -71,3 +71,6 @@ id_rsa
 id_rsa.*
 id_ed25519
 id_ed25519.*
+
+# 本地 issue / spec 工作目录（.scratch/<feature-slug>/）：只在本机保留，不入库、不推送。
+/.scratch/

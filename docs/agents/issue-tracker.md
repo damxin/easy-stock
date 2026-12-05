@@ -2,6 +2,8 @@
 
 Issues and specs for this repo live as markdown files in `.scratch/`.
 
+`.scratch/` 是本机工作目录，已列入 `.gitignore`：issue 与 spec 只保留在本地，不入库、不推送。
+
 ## Conventions
 
 - One feature per directory: `.scratch/<feature-slug>/`
