@@ -247,27 +247,31 @@ export function KLineWorkspace({ config, refreshKey }: { config: BackendConfig |
 					<strong>{formatPrice(bars.at(-1)?.close, pricePrecision)}</strong>
 					<em className={toneOf(latestChange)}>{formatSignedPercent(latestChange)}</em>
 				</div>
-				<nav className="kline-periods" role="tablist" aria-label="K线周期">
-					{CHART_PERIODS.map((item) => <button key={item.key} type="button" role="tab" aria-selected={item.key === periodKey} className={item.key === periodKey ? 'active' : ''} onClick={() => setPeriodKey(item.key)}>{item.label}</button>)}
-				</nav>
-				<label className="kline-limit">加载根数
-					<select value={limitScale} disabled={period.mode === 'intraday'} onChange={(event) => setLimitScale(event.target.value)}>
-						{limitScales.map((value) => <option key={value} value={String(value)}>{period.baseLimit * value} 根</option>)}
-						<option value="all">{period.type === 'minute' ? '全部（上限 2 万根）' : '全部'}</option>
-					</select>
-				</label>
-				<label className="kline-limit">数据来源
-					<select value={sourceKey} onChange={(event) => { setSourceNotice(''); setSourceKey(event.target.value as KLineSourceKey); }}>
-						{KLINE_SOURCES.map((item) => <option key={item.key} value={item.key}>{item.label}{item.key !== 'auto' && unavailableSources.has(item.key) ? '（未配置）' : ''}</option>)}
-					</select>
-				</label>
-				<label className="kline-limit kline-chan">
-					<input type="checkbox" aria-label="缠论" checked={chanOn} disabled={period.mode === 'intraday'} onChange={(event) => setChanOn(event.target.checked)} />
-					缠论
-					<select value={chanLevelKey} disabled={!chanOn || period.mode === 'intraday'} onChange={(event) => setChanLevelKey(event.target.value as ChanLevelKey)} aria-label="缠论级别">
-						{CHAN_LEVELS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
-					</select>
-				</label>
+				<div className="kline-controls">
+					<label className="kline-limit kline-period">周期
+						<select value={periodKey} aria-label="K线周期" onChange={(event) => setPeriodKey(event.target.value as ChartPeriodKey)}>
+							{CHART_PERIODS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+						</select>
+					</label>
+					<label className="kline-limit">加载根数
+						<select value={limitScale} disabled={period.mode === 'intraday'} onChange={(event) => setLimitScale(event.target.value)}>
+							{limitScales.map((value) => <option key={value} value={String(value)}>{period.baseLimit * value} 根</option>)}
+							<option value="all">{period.type === 'minute' ? '全部（上限 2 万根）' : '全部'}</option>
+						</select>
+					</label>
+					<label className="kline-limit">数据来源
+						<select value={sourceKey} onChange={(event) => { setSourceNotice(''); setSourceKey(event.target.value as KLineSourceKey); }}>
+							{KLINE_SOURCES.map((item) => <option key={item.key} value={item.key}>{item.label}{item.key !== 'auto' && unavailableSources.has(item.key) ? '（未配置）' : ''}</option>)}
+						</select>
+					</label>
+					<label className="kline-limit kline-chan">
+						<input type="checkbox" aria-label="缠论" checked={chanOn} disabled={period.mode === 'intraday'} onChange={(event) => setChanOn(event.target.checked)} />
+						缠论
+						<select value={chanLevelKey} disabled={!chanOn || period.mode === 'intraday'} onChange={(event) => setChanLevelKey(event.target.value as ChanLevelKey)} aria-label="缠论级别">
+							{CHAN_LEVELS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+						</select>
+					</label>
+				</div>
 			</header>
 			<div className="kline-quote">
 				{cell('时间', focus ? formatDateTime(focus.time, period.mode) : '--')}

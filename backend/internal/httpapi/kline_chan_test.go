@@ -73,7 +73,7 @@ func TestChanStructureAnchorsEveryPointToItsBar(t *testing.T) {
 			t.Errorf("%s index=%d 的时间应为对应 K 线的时间，实际 %v", what, index, when)
 		}
 	}
-	for _, stroke := range s.Strokes {
+	for i, stroke := range s.Strokes {
 		check("笔起点", stroke.From.Index, stroke.From.Time)
 		check("笔终点", stroke.To.Index, stroke.To.Time)
 		if stroke.From.Index >= stroke.To.Index {
@@ -81,6 +81,17 @@ func TestChanStructureAnchorsEveryPointToItsBar(t *testing.T) {
 		}
 		if stroke.Up != (stroke.To.Value > stroke.From.Value) {
 			t.Errorf("笔 %d→%d 方向与价格不一致", stroke.From.Index, stroke.To.Index)
+		}
+		// 笔和笔必须首尾相接：上一笔的终点就是下一笔的起点。
+		// 分笔器的 EndIndex 是扫描位置而不是极值，直接拿它当终点会让相邻两根笔在时间上交叉。
+		if i+1 < len(s.Strokes) {
+			next := s.Strokes[i+1]
+			if stroke.To.Index != next.From.Index || stroke.To.Value != next.From.Value {
+				t.Errorf("笔 %d 的终点（%d, %.2f）与笔 %d 的起点（%d, %.2f）没有接上", i, stroke.To.Index, stroke.To.Value, i+1, next.From.Index, next.From.Value)
+			}
+			if stroke.Up == next.Up {
+				t.Errorf("相邻的笔 %d 和 %d 方向应交替，实际都是向上=%v", i, i+1, stroke.Up)
+			}
 		}
 	}
 	for _, segment := range s.Segments {

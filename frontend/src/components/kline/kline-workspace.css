@@ -112,29 +112,19 @@
 .kline-identity .up { color: var(--up); }
 .kline-identity .down { color: var(--down); }
 
-.kline-periods {
+/* 周期 / 加载根数 / 数据来源 / 缠论是一组图表设置：始终排在同一行，靠右贴着；
+   窗口放不下时整组一起换行，不会逐个被挤散。 */
+.kline-controls {
 	display: flex;
-	flex-wrap: wrap;
+	flex: 0 0 auto;
+	flex-wrap: nowrap;
 	align-items: center;
-	gap: 4px;
+	gap: 16px;
 	margin-left: auto;
+	white-space: nowrap;
 }
 
-.kline-periods button {
-	min-width: 52px;
-	height: 31px;
-	padding: 0 10px;
-	border: 1px solid var(--theme-line, #d8e1eb);
-	border-radius: 8px;
-	background: var(--theme-surface, #ffffff);
-	color: var(--muted);
-	font-size: var(--fs-body);
-	font-weight: 700;
-	cursor: pointer;
-}
-
-.kline-periods button:hover { border-color: var(--theme-blue-line, #a9c8e9); background: var(--theme-blue-soft, #edf5ff); color: var(--theme-blue, #17549e); }
-.kline-periods button.active { border-color: var(--theme-blue-line, #2476d2); background: var(--theme-blue-solid, #2476d2); color: var(--theme-on-emphasis, #ffffff); }
+.kline-period select { min-width: 84px; }
 
 .kline-limit {
 	display: flex;
@@ -240,7 +230,7 @@
 }
 
 @media (max-width: 1100px) {
-	.kline-periods { margin-left: 0; }
+	.kline-controls { margin-left: 0; }
 	.kline-quote { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 

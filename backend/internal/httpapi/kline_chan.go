@@ -165,13 +165,25 @@ func buildChanStructure(lines []foundation.KLine, result *gochan.ZigzagResult, s
 	}
 
 	// 笔：只画已完成的笔。strokes 是分笔器的输出，含进行中的尾笔。
-	response.Strokes = make([]chanSpan, 0, len(strokes))
+	//
+	// 一根笔的终点不能用它自己的 EndIndex：那是分笔器扫描到的位置，方向转折前会一直往后推，
+	// 并不是极值所在。真正的转折点是下一根笔的起点（tracer.go 在转折处新建笔、起点取转折前一根），
+	// 所以这里和 Tracer.Poles 的取法一致：每根笔的终点取下一根笔的起点，首尾严格相接；
+	// 只有最后一根笔没有「下一根」，才用自己的 EndIndex。
+	done := make([]gochan.Stroke, 0, len(strokes))
 	for _, stroke := range strokes {
-		if !stroke.Done() {
-			continue
+		if stroke.Done() {
+			done = append(done, stroke)
 		}
+	}
+	response.Strokes = make([]chanSpan, 0, len(done))
+	for i, stroke := range done {
 		a := gochan.NewPole(stroke.Index, gochan.EdgeFrom(stroke.Up), stroke.Start(), false)
-		b := gochan.NewPole(stroke.EndIndex, gochan.EdgeFrom(!stroke.Up), stroke.Stop(), false)
+		endIndex, endEdge := stroke.EndIndex, gochan.EdgeFrom(!stroke.Up)
+		if i+1 < len(done) {
+			endIndex, endEdge = done[i+1].Index, gochan.EdgeFrom(done[i+1].Up)
+		}
+		b := gochan.NewPole(endIndex, endEdge, stroke.Stop(), false)
 		response.Strokes = append(response.Strokes, span(a, b))
 	}
 

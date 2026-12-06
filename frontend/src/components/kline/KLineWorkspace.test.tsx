@@ -122,7 +122,7 @@ describe('KLineWorkspace', () => {
 		await screen.findByRole('heading', { name: '贵州茅台' });
 		await waitChartBars(3);
 
-		fireEvent.click(screen.getByRole('tab', { name: '5分' }));
+		fireEvent.change(screen.getByLabelText('K线周期'), { target: { value: '5m' } });
 
 		await waitFor(() => expect(klineCalls().at(-1)).toBe('/api/v1/quotes/kline?symbol=600519.SH&period=5&limit=960&source=mysql'));
 		await waitChartBars(2);
@@ -134,7 +134,7 @@ describe('KLineWorkspace', () => {
 		await screen.findByRole('heading', { name: '贵州茅台' });
 		await waitChartBars(3);
 
-		fireEvent.click(screen.getByRole('tab', { name: '分时' }));
+		fireEvent.change(screen.getByLabelText('K线周期'), { target: { value: 'intraday' } });
 
 		await waitFor(() => expect(chart.setPeriod.mock.calls.at(-1)?.[0]).toEqual({ span: 1, type: 'minute' }));
 		expect(chartBars().map((item) => item.time.slice(0, 10))).toEqual(['2026-11-20', '2026-11-20']);
@@ -182,7 +182,7 @@ describe('KLineWorkspace', () => {
 		openWorkspace();
 		await screen.findByRole('heading', { name: '贵州茅台' });
 
-		fireEvent.click(screen.getByRole('tab', { name: '分时' }));
+		fireEvent.change(screen.getByLabelText('K线周期'), { target: { value: 'intraday' } });
 		await waitChartBars(2);
 
 		releaseDaily({ data: daily });
@@ -373,7 +373,7 @@ describe('KLineWorkspace chan overlays', () => {
 		fireEvent.click(screen.getByRole('checkbox', { name: '缠论' }));
 		await waitFor(() => expect(created()?.some((item) => item.name === 'easyStockRect')).toBe(true));
 
-		fireEvent.click(screen.getByRole('tab', { name: '分时' }));
+		fireEvent.change(screen.getByLabelText('K线周期'), { target: { value: 'intraday' } });
 
 		await waitFor(() => expect(screen.getByRole('checkbox', { name: '缠论' })).toHaveProperty('disabled', true));
 		// 分时不画缠论：切过去之后叠加层里不再有中枢矩形。
