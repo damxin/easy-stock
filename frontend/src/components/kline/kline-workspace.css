@@ -155,6 +155,20 @@
 	font-size: var(--fs-body);
 }
 
+/* 缠论开关：复选框 + 级别下拉，和相邻的下拉同一基线；分时图不支持时整体变淡。 */
+.kline-chan { gap: 8px; cursor: pointer; }
+
+.kline-chan input {
+	width: 15px;
+	height: 15px;
+	margin: 0;
+	accent-color: var(--theme-blue-solid, #2476d2);
+	cursor: pointer;
+}
+
+.kline-chan:has(input:disabled) { cursor: not-allowed; opacity: 0.55; }
+.kline-chan select:disabled { opacity: 0.6; cursor: not-allowed; }
+
 .kline-quote {
 	display: grid;
 	grid-template-columns: repeat(9, minmax(0, 1fr));
@@ -181,7 +195,8 @@
 .kline-chart-shell {
 	position: relative;
 	flex: 1 1 460px;
-	min-height: 420px;
+	/* 主图 + 成交量 + MACD 三个窗格，最低高度要放得下，否则蜡烛会被压成一条线。 */
+	min-height: 560px;
 	overflow: hidden;
 	border: 1px solid var(--line);
 	border-radius: 12px;
@@ -207,6 +222,8 @@
 .kline-chart-state strong { color: var(--text); font-size: var(--fs-subtitle); }
 .kline-chart-state span { max-width: 520px; word-break: break-all; }
 .kline-chart-state button { height: 30px; padding: 0 14px; border: 1px solid var(--theme-blue-line, #2476d2); border-radius: 8px; background: var(--theme-blue-solid, #2476d2); color: var(--theme-on-emphasis, #ffffff); cursor: pointer; }
+
+.kline-error-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
 .kline-foot {
 	display: flex;

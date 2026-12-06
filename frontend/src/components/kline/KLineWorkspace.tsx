@@ -1,7 +1,7 @@
 import { LoaderCircle, Search, ShieldAlert } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { type BackendConfig, type KLine, requestJSON, type StockDirectoryEntry } from '../../lib/backend';
-import { barChangePercent, extremePointOverlays, findChartPeriod, klineRequestKey, klineSourceLabel, prepareChartLines, pricePrecisionOf, toChartBars, CHART_PERIODS, type ChartBar, type ChartPeriod, type ChartPeriodKey } from '../../lib/kline-workspace';
+import { barChangePercent, CHAN_LEVELS, chanOverlays, extremePointOverlays, findChartPeriod, findKLineSource, klineRequestKey, klineSourceLabel, prepareChartLines, pricePrecisionOf, toChartBars, CHART_PERIODS, DEFAULT_KLINE_SOURCE, KLINE_SOURCES, type ChanLevelKey, type ChanOverlayColors, type ChanStructure, type ChartBar, type ChartPeriod, type ChartPeriodKey, type KLineSourceKey } from '../../lib/kline-workspace';
 import { resolveStockDirectorySymbol, searchStockDirectory } from '../../lib/stock-analysis';
 import { useStockDirectory } from '../../lib/stock-directory';
 import { KLineCanvas } from './KLineCanvas';
@@ -13,6 +13,7 @@ type Target = { symbol: string; name: string };
 type CacheEntry = { lines: KLine[]; expires: number };
 
 const targetStorageKey = 'easy-stock.kline-symbol.v1';
+const sourceStorageKey = 'easy-stock.kline-source.v1';
 const cacheTTL = 60_000;
 const limitScales = [1, 2, 3];
 // 行情缓存放在模块级：切到别的工作区再回来不必重新请求。
@@ -33,6 +34,15 @@ function writeStoredTarget(target: Target) {
 		window.localStorage.setItem(targetStorageKey, JSON.stringify(target));
 	} catch {
 		// 未能持久化时只在本次会话内记住。
+	}
+}
+
+function readStoredSource(): KLineSourceKey {
+	try {
+		const stored = window.localStorage.getItem(sourceStorageKey);
+		return KLINE_SOURCES.some((item) => item.key === stored) ? (stored as KLineSourceKey) : DEFAULT_KLINE_SOURCE;
+	} catch {
+		return DEFAULT_KLINE_SOURCE;
 	}
 }
 
@@ -67,21 +77,64 @@ export function KLineWorkspace({ config, refreshKey }: { config: BackendConfig |
 	const directory = useStockDirectory(config);
 	const palette = useKLinePalette();
 	const [target, setTarget] = useState<Target>(readStoredTarget);
+	const [sourceKey, setSourceKey] = useState<KLineSourceKey>(readStoredSource);
+	const [unavailableSources, setUnavailableSources] = useState<Set<string>>(new Set());
+	const [sourceNotice, setSourceNotice] = useState('');
+	const sourceResolved = useRef(false);
+	const sourceKeyRef = useRef(sourceKey);
+	sourceKeyRef.current = sourceKey;
 	const [periodKey, setPeriodKey] = useState<ChartPeriodKey>('day');
-	const [scale, setScale] = useState(1);
+	const [limitScale, setLimitScale] = useState('1');
+	const allBars = limitScale === 'all';
 	const [retry, setRetry] = useState(0);
 	const [state, setState] = useState<LoadState>('idle');
 	const [error, setError] = useState('');
 	// 已加载的行情连同它对应的请求键一起保存：换了标的或周期，旧数据立刻对不上号，不会被当成新周期的数据画出来。
 	const [loaded, setLoaded] = useState<{ key: string; lines: KLine[] } | null>(null);
 	const [hovered, setHovered] = useState<{ bar: ChartBar; index: number } | null>(null);
+	// 缠论叠加层默认关闭：行情请求之外多一次分析请求，由用户按需打开。
+	const [chanOn, setChanOn] = useState(false);
+	const [chanLevelKey, setChanLevelKey] = useState<ChanLevelKey>('duan');
+	const [chan, setChan] = useState<{ key: string; data: ChanStructure | null; error: string } | null>(null);
 	const seenRefreshKey = useRef(refreshKey);
 	const period = findChartPeriod(periodKey);
-	const limit = period.baseLimit * scale;
-	const requestKey = klineRequestKey(config?.backendUrl || '', target.symbol, period, limit);
+	// 「全部」不在前端换算根数：请求带 limit=all，由后端按周期决定上限；缓存键用一个不会与真实根数撞上的哨兵值。
+	const limit = allBars ? Number.MAX_SAFE_INTEGER : period.baseLimit * Number(limitScale);
+	const requestKey = klineRequestKey(config?.backendUrl || '', target.symbol, period, limit, sourceKey);
 	const lines = loaded?.key === requestKey ? loaded.lines : [];
 
 	useEffect(() => { writeStoredTarget(target); }, [target]);
+
+	useEffect(() => {
+		try {
+			window.localStorage.setItem(sourceStorageKey, sourceKey);
+		} catch {
+			// 未能持久化时只在本次会话内记住。
+		}
+	}, [sourceKey]);
+
+	// 来源清单只用来提示「未配置」并在首次打开时纠正默认来源：默认选中的来源本机没配就落到自动降级。
+	useEffect(() => {
+		if (!config) return;
+		let cancelled = false;
+		void requestJSON<{ data: Array<{ id: string; available: boolean }> }>(config, '/api/v1/quotes/kline/sources')
+			.then(({ data }) => {
+				if (cancelled) return;
+				const missing = new Set((data || []).filter((item) => !item.available).map((item) => item.id));
+				setUnavailableSources(missing);
+				if (sourceResolved.current) return;
+				sourceResolved.current = true;
+				const current = sourceKeyRef.current;
+				if (current !== 'auto' && missing.has(current)) {
+					setSourceNotice(`${findKLineSource(current).label} 未配置，已改用自动降级`);
+					setSourceKey('auto');
+				}
+			})
+			.catch(() => {
+				// 清单拿不到时按全部可用处理，取数失败由请求自己报。
+			});
+		return () => { cancelled = true; };
+	}, [config]);
 
 	useEffect(() => {
 		if (!config) { setState('idle'); return; }
@@ -106,7 +159,7 @@ export function KLineWorkspace({ config, refreshKey }: { config: BackendConfig |
 		setError('');
 		const controller = new AbortController();
 		const timeout = window.setTimeout(() => controller.abort('timeout'), 25_000);
-		const params = new URLSearchParams({ symbol: target.symbol, period: period.apiPeriod, limit: String(limit) });
+		const params = new URLSearchParams({ symbol: target.symbol, period: period.apiPeriod, limit: allBars ? 'all' : String(limit), source: sourceKey });
 		void requestJSON<{ data: KLine[] }>(config, `/api/v1/quotes/kline?${params}`, { signal: controller.signal })
 			.then(({ data }) => {
 				// 切换标的或周期后，被取代的请求即使返回也不能盖到新周期上。
@@ -130,11 +183,40 @@ export function KLineWorkspace({ config, refreshKey }: { config: BackendConfig |
 			window.clearTimeout(timeout);
 			controller.abort();
 		};
-	}, [config, requestKey, period, refreshKey, retry]);
+	}, [config, requestKey, period, refreshKey, retry, sourceKey]);
 
+	// 缠论分析的请求参数与行情完全一致：图上看到的 K 线和分析用的是同一批数据。
+	// 结果连同请求键一起保存，换标的或周期后旧结构对不上号，不会被画到新图上。
+	const chanEnabled = chanOn && period.mode !== 'intraday';
+	const chanKey = `${requestKey}|${chanLevelKey}`;
+	useEffect(() => {
+		if (!config || !chanEnabled) { setChan(null); return; }
+		const controller = new AbortController();
+		const params = new URLSearchParams({ symbol: target.symbol, period: period.apiPeriod, limit: allBars ? 'all' : String(limit), source: sourceKey, mode: chanLevelKey });
+		requestJSON<{ data: ChanStructure }>(config, `/api/v1/quotes/kline/chan?${params}`, { signal: controller.signal })
+			.then(({ data }) => {
+				if (controller.signal.aborted) return;
+				setChan({ key: chanKey, data: data || null, error: '' });
+			})
+			.catch((cause: unknown) => {
+				if (controller.signal.aborted && controller.signal.reason !== 'timeout') return;
+				setChan({ key: chanKey, data: null, error: cause instanceof Error ? cause.message : '缠论结构分析失败' });
+			});
+		return () => controller.abort();
+	}, [config, chanEnabled, chanKey, target.symbol, period.apiPeriod, allBars, limit, sourceKey, refreshKey, retry]);
+
+	const chanResult = chanEnabled && chan?.key === chanKey ? chan.data : null;
+	// 缠论配色跟着主题走：向上笔、买点用涨色，向下笔、卖点用跌色，与蜡烛一致；
+	// 线段用紫色、中枢用蓝色、扩张后的中枢换成琥珀色，都不与涨跌色混淆。
+	// 段中枢级别下底稿换画法：笔用明黄色粗虚线，线段按方向用涨跌色。
+	const chanColors = useMemo<ChanOverlayColors>(() => ({ strokeUp: palette.up, strokeDown: palette.down, segment: palette.purple, pivot: palette.blue, pivotExtended: palette.amber, buy: palette.up, sell: palette.down, strokeFaint: palette.yellow, segmentUp: palette.up, segmentDown: palette.down }), [palette.up, palette.down, palette.purple, palette.blue, palette.amber, palette.yellow]);
 	const bars = useMemo(() => toChartBars(lines), [lines]);
 	const pricePrecision = useMemo(() => pricePrecisionOf(bars), [bars]);
-	const overlays = useMemo(() => extremePointOverlays(bars, { high: palette.up, low: palette.down }, period.mode === 'intraday' ? 'close' : 'high'), [bars, palette.up, palette.down, period.mode]);
+	const chanLayers = useMemo(() => chanOverlays(chanResult, chanLevelKey, chanColors, period.mode), [chanResult, chanLevelKey, period.mode]);
+	const overlays = useMemo(() => [
+		...extremePointOverlays(bars, { high: palette.up, low: palette.down }, period.mode === 'intraday' ? 'close' : 'high'),
+		...chanLayers,
+	], [bars, palette.up, palette.down, period.mode, chanLayers]);
 	const name = target.name || directory.find((stock) => stock.symbol === target.symbol)?.name || '';
 	const source = useMemo(() => klineSourceLabel(lines), [lines]);
 	const latestChange = barChangePercent(bars, bars.length - 1);
@@ -169,8 +251,21 @@ export function KLineWorkspace({ config, refreshKey }: { config: BackendConfig |
 					{CHART_PERIODS.map((item) => <button key={item.key} type="button" role="tab" aria-selected={item.key === periodKey} className={item.key === periodKey ? 'active' : ''} onClick={() => setPeriodKey(item.key)}>{item.label}</button>)}
 				</nav>
 				<label className="kline-limit">加载根数
-					<select value={scale} disabled={period.mode === 'intraday'} onChange={(event) => setScale(Number(event.target.value))}>
-						{limitScales.map((value) => <option key={value} value={value}>{period.baseLimit * value} 根</option>)}
+					<select value={limitScale} disabled={period.mode === 'intraday'} onChange={(event) => setLimitScale(event.target.value)}>
+						{limitScales.map((value) => <option key={value} value={String(value)}>{period.baseLimit * value} 根</option>)}
+						<option value="all">{period.type === 'minute' ? '全部（上限 2 万根）' : '全部'}</option>
+					</select>
+				</label>
+				<label className="kline-limit">数据来源
+					<select value={sourceKey} onChange={(event) => { setSourceNotice(''); setSourceKey(event.target.value as KLineSourceKey); }}>
+						{KLINE_SOURCES.map((item) => <option key={item.key} value={item.key}>{item.label}{item.key !== 'auto' && unavailableSources.has(item.key) ? '（未配置）' : ''}</option>)}
+					</select>
+				</label>
+				<label className="kline-limit kline-chan">
+					<input type="checkbox" aria-label="缠论" checked={chanOn} disabled={period.mode === 'intraday'} onChange={(event) => setChanOn(event.target.checked)} />
+					缠论
+					<select value={chanLevelKey} disabled={!chanOn || period.mode === 'intraday'} onChange={(event) => setChanLevelKey(event.target.value as ChanLevelKey)} aria-label="缠论级别">
+						{CHAN_LEVELS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
 					</select>
 				</label>
 			</header>
@@ -189,11 +284,11 @@ export function KLineWorkspace({ config, refreshKey }: { config: BackendConfig |
 				{bars.length > 0 && <KLineCanvas bars={bars} period={period} overlays={overlays} palette={palette} pricePrecision={pricePrecision} onCrosshair={handleCrosshair} />}
 				{bars.length === 0 && state !== 'idle' && state !== 'error' && <div className="kline-chart-state" role="status"><LoaderCircle className="spin" size={24} />正在加载{period.label}数据…</div>}
 				{state === 'idle' && <div className="kline-chart-state" role="status">等待连接本地数据服务</div>}
-				{state === 'error' && <div className="kline-chart-state error" role="alert"><ShieldAlert size={24} /><strong>{period.label}数据加载失败</strong><span>{error}</span><button type="button" onClick={() => setRetry((value) => value + 1)}>重试</button></div>}
+				{state === 'error' && <div className="kline-chart-state error" role="alert"><ShieldAlert size={24} /><strong>{period.label}数据加载失败</strong><span>{error}</span><div className="kline-error-actions"><button type="button" onClick={() => setRetry((value) => value + 1)}>重试</button>{sourceKey !== 'auto' && <button type="button" onClick={() => { setSourceNotice(''); setSourceKey('auto'); }}>改用自动降级</button>}</div></div>}
 			</div>
 			<footer className="kline-foot">
-				<span>数据来源：{source || '等待行情返回'} · 共 {bars.length} 根{period.label}</span>
-				<span>滚轮缩放 · 按住拖动平移 · 悬停查看明细</span>
+				<span>数据来源：{source || '等待行情返回'}（{sourceKey === 'auto' ? '自动降级' : `指定：${findKLineSource(sourceKey).label}`}） · 共 {bars.length} 根{period.label}</span>
+				<span>{chanEnabled && chanResult ? `缠论：${chanResult.strokes.length} 笔 · ${chanResult.segments.length} 段 · ${chanResult.levels[chanLevelKey].pivots.length} 个中枢 · ${chanResult.levels[chanLevelKey].signals.length} 个买卖点 · 线段和买卖点只画已确认的` : chanEnabled && chan?.error ? `缠论结构暂不可用：${chan.error}` : sourceNotice || (bars.length > period.baseLimit ? `已加载 ${bars.length} 根 · 向左拖动或滚轮缩小查看更早历史` : '滚轮缩放 · 按住拖动平移 · 悬停查看明细')}</span>
 			</footer>
 		</section>
 	);

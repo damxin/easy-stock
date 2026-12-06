@@ -67,6 +67,7 @@ type Server struct {
 	kLinePrimary             KLineProvider
 	kLineFallback            KLineProvider
 	marketKLine              KLineProvider
+	kLineSources             map[string]KLineProvider
 	hongKongFinancials       HongKongFinancialProvider
 	newsProvider             NewsProvider
 	stockNewsSearch          StockNewsSearchProvider
@@ -215,15 +216,24 @@ func NewServer(config any) *Server {
 			mysqlKLine = nil
 		}
 	}
+	// 可指定的 A 股 K 线来源：界面上的「来源」切换按这张表取用。
+	kLineSources := map[string]KLineProvider{
+		"tdx":       tdxClient,
+		"eastmoney": eastMoneyClient,
+		"sina":      sinaClient,
+	}
+	if mysqlKLine != nil {
+		kLineSources["mysql"] = liveTailKLine{
+			primary:            mysqlKLine,
+			realtime:           cfg.Realtime,
+			tradingDates:       mysqlKLine.TradingDate,
+			missingTradingDays: mysqlKLine.MissingTradingDays,
+			logger:             cfg.Logger,
+		}
+	}
 	if cfg.KLinePrimary == nil {
-		if mysqlKLine != nil {
-			cfg.KLinePrimary = liveTailKLine{
-				primary:            mysqlKLine,
-				realtime:           cfg.Realtime,
-				tradingDates:       mysqlKLine.TradingDate,
-				missingTradingDays: mysqlKLine.MissingTradingDays,
-				logger:             cfg.Logger,
-			}
+		if provider, ok := kLineSources["mysql"]; ok {
+			cfg.KLinePrimary = provider
 			if cfg.KLineFallback == nil {
 				cfg.KLineFallback = mysqlKLineFallback(tdxClient, eastMoneyClient, sinaClient)
 			}
@@ -449,6 +459,7 @@ func NewServer(config any) *Server {
 		realtimeProvider:         cfg.Realtime,
 		kLinePrimary:             cfg.KLinePrimary,
 		kLineFallback:            cfg.KLineFallback,
+		kLineSources:             kLineSources,
 		marketKLine:              newMarketKLineChain(cfg.HongKongKLine, aStockBars),
 		hongKongFinancials:       cfg.HongKongFinancials,
 		newsProvider:             cfg.News,
@@ -815,6 +826,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/sources", s.sources)
 	s.mux.HandleFunc("GET /api/v1/quotes/realtime", s.realtime)
 	s.mux.HandleFunc("GET /api/v1/quotes/kline", s.kline)
+	s.mux.HandleFunc("GET /api/v1/quotes/kline/sources", s.klineSources)
+	s.mux.HandleFunc("GET /api/v1/quotes/kline/chan", s.klineChan)
 	s.mux.HandleFunc("GET /api/v1/quotes/kline/batch", s.klineBatch)
 	s.mux.HandleFunc("GET /api/v1/market/news", s.news)
 	s.mux.HandleFunc("GET /api/v1/market/indexes", s.marketIndexesHandler)
@@ -1029,15 +1042,46 @@ func (s *Server) kline(w http.ResponseWriter, r *http.Request) {
 	period := firstNonEmpty(r.URL.Query().Get("period"), "day")
 	limit := 120
 	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed <= 0 {
-			writeError(w, http.StatusBadRequest, "limit must be a positive integer")
-			return
+		if strings.EqualFold(raw, "all") {
+			limit = klineAllLimit(period)
+		} else {
+			parsed, err := strconv.Atoi(raw)
+			if err != nil || parsed <= 0 {
+				writeError(w, http.StatusBadRequest, "limit must be a positive integer")
+				return
+			}
+			limit = parsed
 		}
-		limit = parsed
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
+	// source 指定单一来源时不做降级：取不到就报错，界面才能如实显示这个来源不可用。
+	if source := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("source"))); source != "" && source != "auto" {
+		if !klineSourceKnown(source) {
+			writeError(w, http.StatusBadRequest, "未知的 K 线来源: "+source)
+			return
+		}
+		if foundation.IsHongKongSymbol(symbol) {
+			writeError(w, http.StatusBadRequest, "港股 K 线不支持指定来源")
+			return
+		}
+		provider, ok := s.kLineSources[source]
+		if !ok {
+			writeError(w, http.StatusServiceUnavailable, "该 K 线来源未配置或不可用: "+source)
+			return
+		}
+		lines, err := provider.KLine(ctx, symbol, period, limit)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		if len(lines) == 0 {
+			writeError(w, http.StatusBadGateway, fmt.Sprintf("kline data unavailable for %s", symbol))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": normalizeKLinePeriod(lines, period)})
+		return
+	}
 	lines, err := s.loadKLine(ctx, symbol, period, limit)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())

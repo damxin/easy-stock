@@ -7,14 +7,16 @@ export const KLINE_OVERLAY_GROUP = 'kline-analysis';
 
 export const OVERLAY_NAMES = { polyline: 'easyStockPolyline', rect: 'easyStockRect', marker: 'easyStockMarker' } as const;
 
-type PolylineExtend = { color: string };
+type PolylineExtend = { color: string; dashed?: boolean };
 type RectExtend = { color: string };
 type MarkerExtend = { color: string; label: string; side: 'above' | 'below' };
 
 const labelFont = '"Inter", "PingFang SC", "Microsoft YaHei", sans-serif';
 
+// 折线默认实线；dashed 为 true 时画粗虚线，用来把退到背景里的底稿（比如段中枢级别下的笔）
+// 画成一条醒目的辅助线：比主线段更粗，靠虚线和颜色与主走势区分。
 export function polylineFigure(coordinates: Coordinate[], extend: PolylineExtend): OverlayFigure {
-	return { type: 'line', attrs: { coordinates }, styles: { style: 'solid', color: extend.color, size: 1.5, dashedValue: [4, 4] }, ignoreEvent: true };
+	return { type: 'line', attrs: { coordinates }, styles: { style: extend.dashed ? 'dashed' : 'solid', color: extend.color, size: extend.dashed ? 2.5 : 1.5, dashedValue: [6, 4] }, ignoreEvent: true };
 }
 
 export function rectFigures(start: Coordinate, end: Coordinate, extend: RectExtend): OverlayFigure[] {
@@ -57,7 +59,7 @@ export function toOverlayCreates(overlays: ChartOverlay[], bars: ChartBar[]): Ov
 			const anchors = overlay.points.map((item) => point(item.time, item.value));
 			const points = anchors.filter((item): item is NonNullable<typeof item> => item != null);
 			if (points.length !== anchors.length || points.length < 2) continue;
-			creates.push({ name: OVERLAY_NAMES.polyline, groupId: KLINE_OVERLAY_GROUP, lock: true, points, extendData: { color: overlay.color } });
+			creates.push({ name: OVERLAY_NAMES.polyline, groupId: KLINE_OVERLAY_GROUP, lock: true, points, extendData: { color: overlay.color, dashed: overlay.dashed === true } });
 		} else if (overlay.kind === 'rect') {
 			const from = point(overlay.from, overlay.top);
 			const to = point(overlay.to, overlay.bottom);

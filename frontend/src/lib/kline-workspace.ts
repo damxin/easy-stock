@@ -32,9 +32,32 @@ export function findChartPeriod(key: ChartPeriodKey): ChartPeriod {
 	return CHART_PERIODS.find((period) => period.key === key) || CHART_PERIODS[5];
 }
 
-// 缓存键按后端地址区分：连到另一个后端就是另一份数据。
-export function klineRequestKey(backendUrl: string, symbol: string, period: ChartPeriod, limit: number) {
-	return `${backendUrl}|${symbol}|${period.apiPeriod}|${limit}`;
+// 可指定的 K 线来源：默认固定走本地 MySQL，失败就报错；「自动」才按 MySQL → 通达信 → 东财 → 新浪 降级。
+export type KLineSourceKey = 'mysql' | 'tdx' | 'eastmoney' | 'sina' | 'auto';
+
+export type KLineSource = {
+	key: KLineSourceKey;
+	label: string;
+	hint: string;
+};
+
+export const KLINE_SOURCES: KLineSource[] = [
+	{ key: 'mysql', label: 'MySQL', hint: '本地行情库 · 不复权' },
+	{ key: 'tdx', label: '通达信', hint: '本地通达信行情' },
+	{ key: 'eastmoney', label: '东方财富', hint: '前复权' },
+	{ key: 'sina', label: '新浪', hint: '新浪财经' },
+	{ key: 'auto', label: '自动降级', hint: 'MySQL → 通达信 → 东财 → 新浪' },
+];
+
+export const DEFAULT_KLINE_SOURCE: KLineSourceKey = 'mysql';
+
+export function findKLineSource(key: string): KLineSource {
+	return KLINE_SOURCES.find((source) => source.key === key) || KLINE_SOURCES[0];
+}
+
+// 缓存键按后端地址区分：连到另一个后端就是另一份数据；来源不同也不能互相命中。
+export function klineRequestKey(backendUrl: string, symbol: string, period: ChartPeriod, limit: number, source: KLineSourceKey = DEFAULT_KLINE_SOURCE) {
+	return `${backendUrl}|${symbol}|${period.apiPeriod}|${limit}|${source}`;
 }
 
 // ChartBar 在后端 K 线上补一个 timestamp（UTC 毫秒），这是 klinecharts 需要的时间格式。
@@ -66,6 +89,7 @@ export function pricePrecisionOf(bars: ChartBar[]): number {
 const sourceLabels: Array<[prefix: string, label: string]> = [
 	['mysql:raw', '本地行情库 · 不复权'],
 	['tq', '通达信TQ · 本地客户端'],
+	['tdx', '通达信'],
 	['eastmoney', '东方财富 · 前复权'],
 	['tencent:qfq-kline', '腾讯 · 前复权'],
 	['sina', '新浪'],
@@ -98,7 +122,7 @@ export function barChangePercent(bars: ChartBar[], index: number): number {
 // 叠加层统一按「时间」锚定 K 线，而不是下标：之后往前补历史时下标会变，时间不会。
 // 缠论接入时的对应关系：笔 / 线段 → polyline，中枢 → rect，分型 / 买卖点 → marker。
 export type ChartOverlay =
-	| { kind: 'polyline'; id: string; points: Array<{ time: number; value: number }>; color: string }
+	| { kind: 'polyline'; id: string; points: Array<{ time: number; value: number }>; color: string; dashed?: boolean }
 	| { kind: 'rect'; id: string; from: number; to: number; top: number; bottom: number; color: string }
 	| { kind: 'marker'; id: string; time: number; value: number; label: string; color: string; side: 'above' | 'below' };
 
@@ -118,4 +142,85 @@ export function extremePointOverlays(bars: ChartBar[], colors: { high: string; l
 		{ kind: 'marker', id: 'range-high', time: bars[highIndex].timestamp, value: topOf(bars[highIndex]), label: '高', color: colors.high, side: 'below' },
 		{ kind: 'marker', id: 'range-low', time: bars[lowIndex].timestamp, value: bottomOf(bars[lowIndex]), label: '低', color: colors.low, side: 'above' },
 	];
+}
+
+// 缠论结构：与后端 /api/v1/quotes/kline/chan 的返回一一对应。每个点都带 K 线下标和时间，
+// 叠加层按时间锚定；价格用引擎给的值，因为包含合并后的 K 线高低不等于原始 K 线。
+export type ChanAnchor = { index: number; time: string };
+export type ChanPoint = ChanAnchor & { value: number };
+export type ChanSpan = { from: ChanPoint; to: ChanPoint; up: boolean };
+export type ChanSegment = ChanSpan & { tip: boolean };
+export type ChanPivot = { from: ChanAnchor; to: ChanAnchor; high: number; low: number; extended: boolean };
+export type ChanSignal = ChanPoint & { kind: number; label: string; edge: 1 | -1 };
+export type ChanBeichi = ChanPoint & { kind: 'trend'; top: boolean; ratio: number; ref: ChanPoint };
+export type ChanLevel = { pivots: ChanPivot[]; signals: ChanSignal[]; beichi: ChanBeichi[]; state: number; tip: number };
+export type ChanLevelKey = 'bi' | 'duan' | 'trend';
+export type ChanStructure = {
+	bars: number;
+	strokes: ChanSpan[];
+	segments: ChanSegment[];
+	levels: Record<ChanLevelKey, ChanLevel>;
+};
+
+// 段中枢排在第一位：它是缺省级别，也是看趋势转折的常用级别。
+export const CHAN_LEVELS: Array<{ key: ChanLevelKey; label: string }> = [
+	{ key: 'duan', label: '段中枢' },
+	{ key: 'bi', label: '笔中枢' },
+	{ key: 'trend', label: '走势中枢' },
+];
+
+export type ChanOverlayColors = {
+	strokeUp: string;
+	strokeDown: string;
+	segment: string;
+	pivot: string;
+	pivotExtended: string;
+	buy: string;
+	sell: string;
+	// 段中枢级别的底稿配色：笔退成黄色虚线，线段按方向用红绿，突出这一级的单位。
+	strokeFaint: string;
+	segmentUp: string;
+	segmentDown: string;
+};
+
+// chanOverlays 把缠论结构换成图表叠加层。笔和线段是底稿，始终画；中枢、买卖点和背驰取所选级别。
+// 底稿的画法跟着级别走：段中枢时线段才是主角，按方向画红绿，笔退成黄色虚线；
+// 笔中枢和走势中枢时笔按方向画红绿，线段用单色。
+// 分时图只画收盘价、纵轴也只按收盘价取范围，缠论结构画上去会落到图外，所以分时不画。
+export function chanOverlays(result: ChanStructure | null, level: ChanLevelKey, colors: ChanOverlayColors, mode: ChartPeriod['mode']): ChartOverlay[] {
+	if (!result || mode === 'intraday') return [];
+	const overlays: ChartOverlay[] = [];
+	const anchor = (point: ChanPoint) => ({ time: Date.parse(point.time), value: point.value });
+	const line = (id: string, points: ChanPoint[], color: string, dashed = false) => {
+		const anchors = points.map(anchor);
+		if (anchors.some((item) => !Number.isFinite(item.time))) return;
+		overlays.push({ kind: 'polyline', id, points: anchors, color, dashed });
+	};
+	const segmentLevel = level === 'duan';
+	result.strokes.forEach((stroke, index) => {
+		line(`chan-stroke-${index}`, [stroke.from, stroke.to], segmentLevel ? colors.strokeFaint : stroke.up ? colors.strokeUp : colors.strokeDown, segmentLevel);
+	});
+	result.segments.forEach((segment, index) => {
+		line(`chan-segment-${index}`, [segment.from, segment.to], segmentLevel ? (segment.up ? colors.segmentUp : colors.segmentDown) : colors.segment);
+	});
+	const current = result.levels[level];
+	if (!current) return overlays;
+	current.pivots.forEach((pivot, index) => {
+		const from = Date.parse(pivot.from.time);
+		const to = Date.parse(pivot.to.time);
+		if (!Number.isFinite(from) || !Number.isFinite(to)) return;
+		overlays.push({ kind: 'rect', id: `chan-pivot-${index}`, from, to, top: pivot.high, bottom: pivot.low, color: pivot.extended ? colors.pivotExtended : colors.pivot });
+	});
+	current.signals.forEach((signal, index) => {
+		const time = Date.parse(signal.time);
+		if (!Number.isFinite(time)) return;
+		const buy = signal.kind > 0;
+		overlays.push({ kind: 'marker', id: `chan-signal-${index}`, time, value: signal.value, label: signal.label, color: buy ? colors.buy : colors.sell, side: buy ? 'below' : 'above' });
+	});
+	current.beichi.forEach((beichi, index) => {
+		const time = Date.parse(beichi.time);
+		if (!Number.isFinite(time)) return;
+		overlays.push({ kind: 'marker', id: `chan-beichi-${index}`, time, value: beichi.value, label: beichi.top ? '顶背驰' : '底背驰', color: beichi.top ? colors.sell : colors.buy, side: beichi.top ? 'above' : 'below' });
+	});
+	return overlays;
 }

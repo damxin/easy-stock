@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type KLine } from './backend';
-import { barChangePercent, extremePointOverlays, findChartPeriod, klineRequestKey, klineSourceLabel, prepareChartLines, pricePrecisionOf, toChartBars } from './kline-workspace';
+import { barChangePercent, chanOverlays, extremePointOverlays, findChartPeriod, klineRequestKey, klineSourceLabel, prepareChartLines, pricePrecisionOf, toChartBars, type ChanLevel, type ChanPoint, type ChanStructure } from './kline-workspace';
 
 function line(time: string, prices: [open: number, high: number, low: number, close: number], source = 'eastmoney'): KLine {
 	return {
@@ -19,7 +19,7 @@ describe('findChartPeriod', () => {
 });
 
 describe('klineRequestKey', () => {
-	it('separates backends, symbols, periods and limits', () => {
+	it('separates backends, symbols, periods, limits and sources', () => {
 		const day = findChartPeriod('day');
 		expect(new Set([
 			klineRequestKey('http://a', '600519.SH', day, 800),
@@ -27,7 +27,8 @@ describe('klineRequestKey', () => {
 			klineRequestKey('http://a', '000001.SZ', day, 800),
 			klineRequestKey('http://a', '600519.SH', day, 1600),
 			klineRequestKey('http://a', '600519.SH', findChartPeriod('5m'), 800),
-		]).size).toBe(5);
+			klineRequestKey('http://a', '600519.SH', day, 800, 'tdx'),
+		]).size).toBe(6);
 	});
 });
 
@@ -150,5 +151,104 @@ describe('extremePointOverlays', () => {
 
 	it('returns nothing without bars', () => {
 		expect(extremePointOverlays([], { high: '#ff0000', low: '#00ff00' })).toEqual([]);
+	});
+});
+
+describe('chanOverlays', () => {
+	const colors = { strokeUp: '#ff0000', strokeDown: '#00ff00', segment: '#0000ff', pivot: '#2476d2', pivotExtended: '#b9770e', buy: '#ff0000', sell: '#00ff00', strokeFaint: '#ffff00', segmentUp: '#ff0000', segmentDown: '#00ff00' };
+	const at = (day: number) => `2026-11-${String(day).padStart(2, '0')}T15:00:00+08:00`;
+	const point = (index: number, day: number, value: number): ChanPoint => ({ index, time: at(day), value });
+	const emptyLevel = (): ChanLevel => ({ pivots: [], signals: [], beichi: [], state: 555, tip: 0 });
+	const structure: ChanStructure = {
+		bars: 30,
+		strokes: [{ from: point(2, 1, 10), to: point(9, 8, 15), up: true }, { from: point(9, 8, 15), to: point(16, 15, 11), up: false }],
+		segments: [{ from: point(2, 1, 10), to: point(16, 15, 11), up: false, tip: false }, { from: point(16, 15, 11), to: point(23, 22, 18), up: true, tip: true }],
+		levels: {
+			bi: {
+				pivots: [
+					{ from: { index: 4, time: at(3) }, to: { index: 12, time: at(11) }, high: 13, low: 11, extended: false },
+					{ from: { index: 18, time: at(17) }, to: { index: 26, time: at(25) }, high: 16, low: 14, extended: true },
+				],
+				signals: [{ ...point(9, 8, 15), kind: -1, label: '一卖', edge: 1 }, { ...point(16, 15, 11), kind: 1, label: '一买', edge: -1 }, { ...point(19, 18, 12), kind: 3, label: '三买', edge: -1 }],
+				beichi: [{ ...point(23, 22, 18), kind: 'trend', top: true, ratio: 0.6, ref: point(9, 8, 15) }, { ...point(28, 27, 13), kind: 'trend', top: false, ratio: 0.5, ref: point(16, 15, 11) }],
+				state: 60,
+				tip: 0,
+			},
+			duan: emptyLevel(),
+			trend: emptyLevel(),
+		},
+	};
+	const stamp = (day: number) => Date.parse(at(day));
+
+	it('draws strokes and segments in the direction colour, then the selected level as pivots, signals and divergences', () => {
+		const overlays = chanOverlays(structure, 'bi', colors, 'candle');
+		expect(overlays.map((overlay) => overlay.id)).toEqual(['chan-stroke-0', 'chan-stroke-1', 'chan-segment-0', 'chan-segment-1', 'chan-pivot-0', 'chan-pivot-1', 'chan-signal-0', 'chan-signal-1', 'chan-signal-2', 'chan-beichi-0', 'chan-beichi-1']);
+
+		const strokes = overlays.filter((overlay) => overlay.id.startsWith('chan-stroke'));
+		expect(strokes.map((overlay) => overlay.kind === 'polyline' && [overlay.kind, overlay.color, overlay.dashed === true, overlay.points.map((item) => item.value)])).toEqual([
+			['polyline', '#ff0000', false, [10, 15]],
+			['polyline', '#00ff00', false, [15, 11]],
+		]);
+		const lastSegment = overlays.find((overlay) => overlay.id === 'chan-segment-1');
+		expect(lastSegment?.kind === 'polyline' && [lastSegment.color, lastSegment.dashed === true, lastSegment.points.map((item) => item.time)]).toEqual(['#0000ff', false, [stamp(15), stamp(22)]]);
+
+		const pivots = overlays.filter((overlay) => overlay.kind === 'rect');
+		expect(pivots.map((overlay) => [overlay.from, overlay.to, overlay.top, overlay.bottom, overlay.color])).toEqual([
+			[stamp(3), stamp(11), 13, 11, '#2476d2'],
+			[stamp(17), stamp(25), 16, 14, '#b9770e'],
+		]);
+
+		const signals = overlays.filter((overlay) => overlay.id.startsWith('chan-signal'));
+		expect(signals.map((overlay) => overlay.kind === 'marker' && [overlay.label, overlay.side, overlay.color, overlay.value])).toEqual([
+			['一卖', 'above', '#00ff00', 15],
+			['一买', 'below', '#ff0000', 11],
+			['三买', 'below', '#ff0000', 12],
+		]);
+
+		const divergences = overlays.filter((overlay) => overlay.id.startsWith('chan-beichi'));
+		expect(divergences.map((overlay) => overlay.kind === 'marker' && [overlay.label, overlay.side, overlay.color])).toEqual([
+			['顶背驰', 'above', '#00ff00'],
+			['底背驰', 'below', '#ff0000'],
+		]);
+	});
+
+	// 段中枢级别：线段是主角，按方向画红绿实线；笔退成黄色虚线。
+	it('makes segments the lead and fades strokes into a yellow dashed line on the segment level', () => {
+		const overlays = chanOverlays(structure, 'duan', colors, 'candle');
+		// 段级别没有结构，所以只剩底稿：两笔、两段。
+		expect(overlays).toHaveLength(4);
+		expect(overlays.every((overlay) => overlay.kind === 'polyline')).toBe(true);
+
+		const strokes = overlays.filter((overlay) => overlay.id.startsWith('chan-stroke'));
+		expect(strokes.map((overlay) => overlay.kind === 'polyline' && [overlay.color, overlay.dashed])).toEqual([
+			['#ffff00', true],
+			['#ffff00', true],
+		]);
+		const segments = overlays.filter((overlay) => overlay.id.startsWith('chan-segment'));
+		expect(segments.map((overlay) => overlay.kind === 'polyline' && [overlay.color, overlay.dashed])).toEqual([
+			['#00ff00', false],
+			['#ff0000', false],
+		]);
+	});
+
+	it('keeps the plain sketch when the selected level has no structure yet', () => {
+		const overlays = chanOverlays(structure, 'trend', colors, 'candle');
+		expect(overlays).toHaveLength(4);
+		expect(overlays.every((overlay) => overlay.kind === 'polyline')).toBe(true);
+		// 走势中枢仍是原来的画法：笔按方向红绿实线，线段单色。
+		expect(overlays.find((overlay) => overlay.id === 'chan-segment-0')).toMatchObject({ color: '#0000ff', dashed: false });
+		expect(overlays.find((overlay) => overlay.id === 'chan-stroke-0')).toMatchObject({ color: '#ff0000', dashed: false });
+	});
+
+	it('draws nothing on the intraday line chart or without a result', () => {
+		expect(chanOverlays(structure, 'bi', colors, 'intraday')).toEqual([]);
+		expect(chanOverlays(null, 'bi', colors, 'candle')).toEqual([]);
+	});
+
+	it('skips a single item whose time cannot be parsed instead of drawing a broken line', () => {
+		const broken: ChanStructure = { ...structure, levels: { ...structure.levels, bi: { ...structure.levels.bi, signals: [{ ...point(9, 8, 15), kind: -1, label: '一卖', edge: 1, time: 'not a date' }] } } };
+		const overlays = chanOverlays(broken, 'bi', colors, 'candle');
+		expect(overlays.some((overlay) => overlay.id.startsWith('chan-signal'))).toBe(false);
+		expect(overlays.filter((overlay) => overlay.kind === 'rect')).toHaveLength(2);
 	});
 });

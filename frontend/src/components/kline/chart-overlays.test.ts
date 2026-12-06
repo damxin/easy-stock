@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { registerOverlay } from 'klinecharts';
 import { type ChartBar, type ChartOverlay } from '../../lib/kline-workspace';
-import { KLINE_OVERLAY_GROUP, markerFigures, OVERLAY_NAMES, rectFigures, registerKLineOverlays, toOverlayCreates } from './chart-overlays';
+import { KLINE_OVERLAY_GROUP, markerFigures, OVERLAY_NAMES, polylineFigure, rectFigures, registerKLineOverlays, toOverlayCreates } from './chart-overlays';
 import { buildKLineStyles, onColor, trimEdgeTicks, withAlpha } from './chart-styles';
 
 vi.mock('klinecharts', () => ({ registerOverlay: vi.fn() }));
@@ -20,13 +20,13 @@ const at = (index: number) => ({ dataIndex: index, timestamp: bars[index].timest
 describe('toOverlayCreates', () => {
 	it('resolves each anchor time to its bar and keeps the overlay read-only', () => {
 		const overlays: ChartOverlay[] = [
-			{ kind: 'polyline', id: 'bi', points: [{ time: bars[0].timestamp, value: 9 }, { time: bars[2].timestamp, value: 21 }], color: '#112233' },
+			{ kind: 'polyline', id: 'bi', points: [{ time: bars[0].timestamp, value: 9 }, { time: bars[2].timestamp, value: 21 }], color: '#112233', dashed: true },
 			{ kind: 'rect', id: 'pivot', from: bars[0].timestamp, to: bars[2].timestamp, top: 21, bottom: 9, color: '#445566' },
 			{ kind: 'marker', id: 'buy', time: bars[1].timestamp, value: 10, label: '一买', color: '#778899', side: 'below' },
 		];
 
 		expect(toOverlayCreates(overlays, bars)).toEqual([
-			{ name: OVERLAY_NAMES.polyline, groupId: KLINE_OVERLAY_GROUP, lock: true, points: [{ ...at(0), value: 9 }, { ...at(2), value: 21 }], extendData: { color: '#112233' } },
+			{ name: OVERLAY_NAMES.polyline, groupId: KLINE_OVERLAY_GROUP, lock: true, points: [{ ...at(0), value: 9 }, { ...at(2), value: 21 }], extendData: { color: '#112233', dashed: true } },
 			{ name: OVERLAY_NAMES.rect, groupId: KLINE_OVERLAY_GROUP, lock: true, points: [{ ...at(0), value: 21 }, { ...at(2), value: 9 }], extendData: { color: '#445566' } },
 			{ name: OVERLAY_NAMES.marker, groupId: KLINE_OVERLAY_GROUP, lock: true, points: [{ ...at(1), value: 10 }], extendData: { color: '#778899', label: '一买', side: 'below' } },
 		]);
@@ -60,6 +60,14 @@ describe('overlay figures', () => {
 		expect(figure.type).toBe('rect');
 		expect(figure.attrs).toEqual({ x: 10, y: 30, width: 100, height: 50 });
 	});
+
+	it('draws a polyline solid by default and as a thick dashed line when asked to fade into the background', () => {
+		const solid = polylineFigure([{ x: 0, y: 10 }, { x: 100, y: 50 }], { color: '#112233' });
+		const dashed = polylineFigure([{ x: 0, y: 10 }, { x: 100, y: 50 }], { color: '#f5b800', dashed: true });
+		expect(solid.styles).toMatchObject({ style: 'solid', color: '#112233', size: 1.5, dashedValue: [6, 4] });
+		expect(dashed.styles).toMatchObject({ style: 'dashed', color: '#f5b800', size: 2.5, dashedValue: [6, 4] });
+		expect(dashed.ignoreEvent).toBe(true);
+	});
 });
 
 describe('registerKLineOverlays', () => {
@@ -72,7 +80,7 @@ describe('registerKLineOverlays', () => {
 });
 
 describe('chart styles', () => {
-	const palette = { up: '#e33b46', down: '#14865f', flat: '#56657a', text: '#172033', muted: '#56657a', subtle: '#7d899a', grid: '#e8edf3', surface: '#ffffff', blue: '#2476d2', amber: '#b9770e', purple: '#7651c9', cyan: '#159aa0', font: 'Inter' };
+	const palette = { up: '#e33b46', down: '#14865f', flat: '#56657a', text: '#172033', muted: '#56657a', subtle: '#7d899a', grid: '#e8edf3', surface: '#ffffff', blue: '#2476d2', amber: '#b9770e', purple: '#7651c9', cyan: '#159aa0', yellow: '#f5b800', font: 'Inter' };
 
 	it('switches the main series between candles and the intraday area line', () => {
 		const candle = buildKLineStyles(palette, 'candle').candle!;

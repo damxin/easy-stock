@@ -16,6 +16,7 @@ export type KLinePalette = {
 	amber: string;
 	purple: string;
 	cyan: string;
+	yellow: string;
 	font: string;
 };
 
@@ -40,6 +41,8 @@ export function readKLinePalette(target: Document = document): KLinePalette {
 	const root = getComputedStyle(target.documentElement);
 	const palette = { font: '' } as KLinePalette;
 	for (const [key, name, fallback] of paletteVariables) palette[key] = root.getPropertyValue(name).trim() || fallback;
+	// 主题里没有黄色变量：明黄按浅色 / 深色各给一个，浅色下压暗一点才在白底上看得清，深色下提亮。
+	palette.yellow = target.documentElement.dataset.theme === 'dark' ? '#ffd43b' : '#f5b800';
 	palette.font = getComputedStyle(target.body).fontFamily || '"Inter", "PingFang SC", "Microsoft YaHei", sans-serif';
 	return palette;
 }

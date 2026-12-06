@@ -39,6 +39,17 @@ const directory = [
 	{ symbol: '600519.SH', code: '600519', name: '贵州茅台' },
 	{ symbol: '000001.SZ', code: '000001', name: '平安银行' },
 ];
+// 缠论接口的固定返回：一根向上笔、一个段中枢和一个一买，都挂在缺省的段级别上；笔 / 走势级别没有结构。
+const chan = {
+	bars: 3,
+	strokes: [{ from: { index: 0, time: '2026-11-18T15:00:00+08:00', value: 9 }, to: { index: 1, time: '2026-11-19T15:00:00+08:00', value: 20 }, up: true }],
+	segments: [],
+	levels: {
+		bi: { pivots: [], signals: [], beichi: [], state: 60, tip: 0 },
+		duan: { pivots: [{ from: { index: 0, time: '2026-11-18T15:00:00+08:00' }, to: { index: 2, time: '2026-11-20T15:00:00+08:00' }, high: 19, low: 12, extended: false }], signals: [{ index: 0, time: '2026-11-18T15:00:00+08:00', value: 9, kind: 1, label: '一买', edge: -1 }], beichi: [], state: 60, tip: 0 },
+		trend: { pivots: [], signals: [], beichi: [], state: 555, tip: 0 },
+	},
+};
 
 function linesFor(period: string) {
 	if (period === 'day') return daily;
@@ -48,10 +59,19 @@ function linesFor(period: string) {
 }
 
 // mockBackend 用固定基址解析查询参数；后缀不影响结果。
-function mockBackend(kline: (path: string) => Promise<{ data: KLine[] }> = async (path) => ({ data: linesFor(new URL(path, 'http://fixture.invalid').searchParams.get('period') || 'day') })) {
+const allSources = [
+	{ id: 'mysql', name: '本地 MySQL 行情库', available: true },
+	{ id: 'tdx', name: '通达信', available: true },
+	{ id: 'eastmoney', name: '东方财富', available: true },
+	{ id: 'sina', name: '新浪财经', available: true },
+];
+// chanResult 让用例自己决定缠论接口是返回结构还是报错。
+function mockBackend(kline: (path: string) => Promise<{ data: KLine[] }> = async (path) => ({ data: linesFor(new URL(path, 'http://fixture.invalid').searchParams.get('period') || 'day') }), sources: Array<{ id: string; name: string; available: boolean }> = allSources, chanResult: { data: unknown } | Error = { data: chan }) {
 	vi.mocked(requestJSON).mockImplementation((_config, path) => {
 		if (path === '/api/v1/instruments') return Promise.resolve({ data: { stocks: directory, total: directory.length, source: 'test', updated_at: '', expires_at: '', stale: false } }) as never;
+		if (path === '/api/v1/quotes/kline/sources') return Promise.resolve({ data: sources }) as never;
 		if (path.startsWith('/api/v1/quotes/kline?')) return kline(path) as never;
+		if (path.startsWith('/api/v1/quotes/kline/chan?')) return chanResult instanceof Error ? Promise.reject(chanResult) as never : Promise.resolve(chanResult) as never;
 		return Promise.reject(new Error(`unexpected request ${path}`)) as never;
 	});
 }
@@ -92,8 +112,8 @@ describe('KLineWorkspace', () => {
 		openWorkspace();
 
 		expect(await screen.findByRole('heading', { name: '贵州茅台' })).toBeTruthy();
-		expect(klineCalls()).toEqual(['/api/v1/quotes/kline?symbol=600519.SH&period=day&limit=800']);
-		expect(document.querySelector('.kline-foot')?.textContent).toContain('数据来源：东方财富 · 前复权 · 共 3 根日K');
+		expect(klineCalls()).toEqual(['/api/v1/quotes/kline?symbol=600519.SH&period=day&limit=800&source=mysql']);
+		expect(document.querySelector('.kline-foot')?.textContent).toContain('数据来源：东方财富 · 前复权（指定：MySQL） · 共 3 根日K');
 		expect(chartBars().map((item) => item.close)).toEqual([11, 19, 18.5]);
 	});
 
@@ -104,7 +124,7 @@ describe('KLineWorkspace', () => {
 
 		fireEvent.click(screen.getByRole('tab', { name: '5分' }));
 
-		await waitFor(() => expect(klineCalls().at(-1)).toBe('/api/v1/quotes/kline?symbol=600519.SH&period=5&limit=960'));
+		await waitFor(() => expect(klineCalls().at(-1)).toBe('/api/v1/quotes/kline?symbol=600519.SH&period=5&limit=960&source=mysql'));
 		await waitChartBars(2);
 		expect(chart.setPeriod.mock.calls.at(-1)?.[0]).toEqual({ span: 5, type: 'minute' });
 	});
@@ -133,6 +153,25 @@ describe('KLineWorkspace', () => {
 		expect(chart.setBarSpace).not.toHaveBeenCalled();
 	});
 
+	it('shows MACD in its own pane below the volume pane', async () => {
+		openWorkspace();
+		await screen.findByRole('heading', { name: '贵州茅台' });
+
+		const indicators = chart.createIndicator.mock.calls.map((call) => call[0] as { name: string; id: string; paneId?: string });
+		const names = indicators.map((item) => item.name);
+		expect(names).toEqual(expect.arrayContaining(['MA', 'VOL', 'MACD']));
+		// 三个指标各在自己的窗格里：MACD 不和成交量挤在一起。
+		const volume = indicators.find((item) => item.name === 'VOL')!;
+		const macd = indicators.find((item) => item.name === 'MACD')!;
+		expect(macd.paneId).not.toBe(volume.paneId);
+		expect(names.indexOf('MACD')).toBeGreaterThan(names.indexOf('VOL'));
+		expect(chart.setPaneOptions).toHaveBeenCalledWith({ id: macd.paneId, height: expect.any(Number) });
+		// DIF / DEA 两条线单独配色，随主题更新；不借用均线的线色。
+		const styled = chart.overrideIndicator.mock.calls.map((call) => call[0] as { name: string; id: string; styles?: { lines?: unknown[] } }).filter((item) => item.name === 'MACD');
+		expect(styled.length).toBeGreaterThan(0);
+		expect(styled.at(-1)!.styles!.lines).toHaveLength(2);
+	});
+
 	it('ignores a superseded response that arrives after the period changed', async () => {
 		// 切到分时的瞬间，日线请求才返回：它的数据不能盖到分时上。
 		let releaseDaily!: (payload: { data: KLine[] }) => void;
@@ -159,7 +198,7 @@ describe('KLineWorkspace', () => {
 
 		fireEvent.change(screen.getByLabelText('加载根数'), { target: { value: '2' } });
 
-		await waitFor(() => expect(klineCalls().at(-1)).toBe('/api/v1/quotes/kline?symbol=600519.SH&period=day&limit=1600'));
+		await waitFor(() => expect(klineCalls().at(-1)).toBe('/api/v1/quotes/kline?symbol=600519.SH&period=day&limit=1600&source=mysql'));
 	});
 
 	it('shows the failure and retries on request', async () => {
@@ -186,8 +225,32 @@ describe('KLineWorkspace', () => {
 		fireEvent.click((await screen.findByRole('option', { name: /平安银行/ })).querySelector('button')!);
 
 		expect(await screen.findByRole('heading', { name: '平安银行' })).toBeTruthy();
-		expect(klineCalls().at(-1)).toBe('/api/v1/quotes/kline?symbol=000001.SZ&period=day&limit=800');
+		expect(klineCalls().at(-1)).toBe('/api/v1/quotes/kline?symbol=000001.SZ&period=day&limit=800&source=mysql');
 		expect(window.localStorage.getItem('easy-stock.kline-symbol.v1')).toBe('{"symbol":"000001.SZ","name":"平安银行"}');
+	});
+
+	it('asks the backend for every bar when 全部 is selected', async () => {
+		openWorkspace();
+		await screen.findByRole('heading', { name: '贵州茅台' });
+
+		fireEvent.change(screen.getByLabelText('加载根数'), { target: { value: 'all' } });
+
+		await waitFor(() => expect(klineCalls().at(-1)).toBe('/api/v1/quotes/kline?symbol=600519.SH&period=day&limit=all&source=mysql'));
+	});
+
+	it('hints that older bars are off screen once more than the base limit is loaded', async () => {
+		mockBackend(async (path) => {
+			const limit = Number(new URL(path, 'http://fixture.invalid').searchParams.get('limit'));
+			return { data: Array.from({ length: limit }, (_, index) => bar(new Date(Date.UTC(2020, 0, 1) + index * 86_400_000).toISOString(), 10, 12, 9, 11)) };
+		});
+		openWorkspace();
+		await screen.findByRole('heading', { name: '贵州茅台' });
+		await waitChartBars(800);
+		expect(screen.queryByText(/向左拖动或滚轮缩小/)).toBeNull();
+
+		fireEvent.change(screen.getByLabelText('加载根数'), { target: { value: '2' } });
+
+		expect(await screen.findByText('已加载 1600 根 · 向左拖动或滚轮缩小查看更早历史')).toBeTruthy();
 	});
 
 	it('marks the range high and low through the overlay layer', async () => {
@@ -212,5 +275,108 @@ describe('KLineWorkspace', () => {
 
 		const cells = [...document.querySelectorAll('.kline-quote strong')].map((item) => item.textContent);
 		expect(cells.slice(1, 6)).toEqual(['11.00', '20.00', '10.00', '19.00', '+72.73%']);
+	});
+
+	it('switches the pinned data source and remembers it', async () => {
+		openWorkspace();
+		await screen.findByRole('heading', { name: '贵州茅台' });
+
+		fireEvent.change(screen.getByLabelText('数据来源'), { target: { value: 'tdx' } });
+
+		await waitFor(() => expect(klineCalls().at(-1)).toBe('/api/v1/quotes/kline?symbol=600519.SH&period=day&limit=800&source=tdx'));
+		expect(window.localStorage.getItem('easy-stock.kline-source.v1')).toBe('tdx');
+	});
+
+	it('offers automatic fallback when the pinned source fails', async () => {
+		mockBackend(async (path) => {
+			if (new URL(path, 'http://fixture.invalid').searchParams.get('source') === 'mysql') throw new Error('该 K 线来源未配置或不可用: mysql');
+			return { data: daily };
+		});
+		openWorkspace();
+
+		expect(await screen.findByText('该 K 线来源未配置或不可用: mysql')).toBeTruthy();
+		fireEvent.click(screen.getByRole('button', { name: '改用自动降级' }));
+
+		await waitFor(() => expect(klineCalls().at(-1)).toBe('/api/v1/quotes/kline?symbol=600519.SH&period=day&limit=800&source=auto'));
+	});
+
+	it('falls back to automatic once when the default source is not configured', async () => {
+		mockBackend(undefined, [{ id: 'mysql', name: '本地 MySQL 行情库', available: false }, { id: 'tdx', name: '通达信', available: true }, { id: 'eastmoney', name: '东方财富', available: true }, { id: 'sina', name: '新浪财经', available: true }]);
+		openWorkspace();
+
+		await waitFor(() => expect(klineCalls().at(-1)).toBe('/api/v1/quotes/kline?symbol=600519.SH&period=day&limit=800&source=auto'));
+		expect(await screen.findByText('MySQL 未配置，已改用自动降级')).toBeTruthy();
+	});
+});
+
+describe('KLineWorkspace chan overlays', () => {
+	// 级别切换后要看最新一次请求，不是第一次。
+	const chanCall = () => vi.mocked(requestJSON).mock.calls.map((call) => call[1]).filter((path) => path.startsWith('/api/v1/quotes/kline/chan?')).at(-1);
+	const created = () => (chart.createOverlay.mock.calls.at(-1)?.[0] as Array<{ name: string; points: Array<{ dataIndex: number; value: number }>; extendData: { label?: string; color: string } }>);
+
+	// 打开缠论后，分析请求的行情参数必须与图上 K 线的请求完全一致。
+	it('asks for the structure with the same quotation parameters and draws it through the overlay layer', async () => {
+		mockBackend();
+		openWorkspace();
+		await screen.findByRole('heading', { name: '贵州茅台' });
+		await waitChartBars(3);
+		expect(chanCall()).toBeUndefined();
+
+		fireEvent.click(screen.getByRole('checkbox', { name: '缠论' }));
+
+		// 缺省级别是段中枢。
+		await waitFor(() => expect(chanCall()).toBe('/api/v1/quotes/kline/chan?symbol=600519.SH&period=day&limit=800&source=mysql&mode=duan'));
+		expect(screen.getByLabelText('缠论级别')).toHaveProperty('value', 'duan');
+		await waitFor(() => expect(created()?.some((item) => item.name === 'easyStockRect')).toBe(true));
+		const overlays = created()!;
+		const rect = overlays.find((item) => item.name === 'easyStockRect')!;
+		expect(rect.points.map((point) => [point.dataIndex, point.value])).toEqual([[0, 19], [2, 12]]);
+		const marker = overlays.find((item) => item.extendData.label === '一买')!;
+		expect(marker.points[0]).toMatchObject({ dataIndex: 0, value: 9 });
+		expect(overlays.find((item) => item.name === 'easyStockPolyline')!.points.map((point) => point.dataIndex)).toEqual([0, 1]);
+		// 极值点标记仍在，缠论叠加在它后面。
+		expect(overlays.map((item) => item.extendData.label).filter(Boolean)).toEqual(['高', '低', '一买']);
+		expect(document.querySelector('.kline-foot')?.textContent).toContain('缠论：1 笔 · 0 段 · 1 个中枢 · 1 个买卖点');
+	});
+
+	it('re-requests with the selected level and clears the layers when switched off', async () => {
+		mockBackend();
+		openWorkspace();
+		await screen.findByRole('heading', { name: '贵州茅台' });
+		fireEvent.click(screen.getByRole('checkbox', { name: '缠论' }));
+		await waitFor(() => expect(created()?.some((item) => item.name === 'easyStockRect')).toBe(true));
+
+		fireEvent.change(screen.getByLabelText('缠论级别'), { target: { value: 'bi' } });
+		await waitFor(() => expect(chanCall()).toContain('&mode=bi'));
+		// 笔级别没有结构：中枢矩形消失，只剩底稿和极值点。
+		await waitFor(() => expect(created()?.some((item) => item.name === 'easyStockRect')).toBe(false));
+
+		fireEvent.click(screen.getByRole('checkbox', { name: '缠论' }));
+		await waitFor(() => expect(created()?.some((item) => item.name === 'easyStockPolyline')).toBe(false));
+		expect(created()?.map((item) => item.extendData.label)).toEqual(['高', '低']);
+	});
+
+	it('keeps the chart when the analysis fails and says so in the footer', async () => {
+		mockBackend(undefined, allSources, new Error('缠论引擎异常'));
+		openWorkspace();
+		await screen.findByRole('heading', { name: '贵州茅台' });
+		fireEvent.click(screen.getByRole('checkbox', { name: '缠论' }));
+
+		expect(await screen.findByText('缠论结构暂不可用：缠论引擎异常')).toBeTruthy();
+		expect(chartBars()).toHaveLength(3);
+	});
+
+	it('disables the overlays on the intraday period', async () => {
+		mockBackend();
+		openWorkspace();
+		await screen.findByRole('heading', { name: '贵州茅台' });
+		fireEvent.click(screen.getByRole('checkbox', { name: '缠论' }));
+		await waitFor(() => expect(created()?.some((item) => item.name === 'easyStockRect')).toBe(true));
+
+		fireEvent.click(screen.getByRole('tab', { name: '分时' }));
+
+		await waitFor(() => expect(screen.getByRole('checkbox', { name: '缠论' })).toHaveProperty('disabled', true));
+		// 分时不画缠论：切过去之后叠加层里不再有中枢矩形。
+		await waitFor(() => expect(created()?.some((item) => item.name === 'easyStockRect')).toBe(false));
 	});
 });

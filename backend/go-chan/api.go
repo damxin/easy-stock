@@ -41,6 +41,9 @@ type Result struct {
 	State State
 	// Tip 最后虚段（未完成段）的临时终结点 K线索引
 	Tip int
+	// Strokes 分笔器输出的笔序列（含进行中的尾笔，Done()==false 者未完成）。
+	// 纯新增字段：供背驰（AnalyzeBeichi）等下游模块使用，不影响 Tdx* 语义
+	Strokes []Stroke
 }
 
 // Analyze 对 high/low 两组等长 K 线序列做缠论分析（只读输入，不修改调用方切片）。
@@ -74,5 +77,74 @@ func Analyze(mode Mode, high, low []float32) *Result {
 		Signals:      zz.Signals,
 		State:        zz.State,
 		Tip:          zz.Tip,
+		Strokes:      market.Tracer.Strokes,
+	}
+}
+
+// BeichiOptions 背驰检测配置，对应 chanlun_pine 的 "MACD / 背驰" 输入参数组。
+// 零值不可用，请用 DefaultBeichiOptions()。
+type BeichiOptions struct {
+	MacdFast           int     // MACD 快线 EMA 周期（pine 默认 12）
+	MacdSlow           int     // MACD 慢线 EMA 周期（pine 默认 26）
+	MacdSignal         int     // MACD 信号线 EMA 周期（pine 默认 9）
+	AreaRatioThreshold float32 // 面积比阈值，< 此值判定背驰（pine 默认 0.8）
+	AbsoluteArea       bool    // true = 逐柱 |柱| 累加；false = 代数面积后取绝对值（pine 默认）
+}
+
+// DefaultBeichiOptions 与 chanlun_pine 默认参数一致的背驰配置。
+func DefaultBeichiOptions() BeichiOptions {
+	return BeichiOptions{MacdFast: 12, MacdSlow: 26, MacdSignal: 9, AreaRatioThreshold: DefaultAreaRatioThreshold}
+}
+
+// BeichiResult AnalyzeBeichi 的结果。
+// Strokes 是参与判定的已完成笔列表，信号里的 StrokeIdx/RefStrokeIdx 均指向它。
+type BeichiResult struct {
+	Strokes       []Stroke       // 已完成（Done）的笔，信号的索引基准
+	Trend         []BeiChiSignal // 趋势背驰：跨中枢的同向趋势笔力度衰竭（pine 默认显示）
+	Consolidation []BeiChiSignal // 盘整背驰：中枢内部隔一笔的同向笔力度衰竭（pine 默认关闭）
+}
+
+// AnalyzeBeichi 在 Analyze 之上叠加 MACD 背驰检测（纯新增入口，不触碰 Tdx*/Analyze）。
+//
+// 语义说明：
+//   - 笔/中枢用 go-chan 自有结构（Tracer 笔 + Forest 中枢），信号位置与
+//     chanlun_pine 不逐点对齐——两边的笔集合与中枢延伸语义本就不同
+//   - Mode.Kind=DUAN/TREND 时中枢升级为段/走势中枢，"趋势笔"语义随之放大级别
+//   - 只吃 high/low 的 Analyze 无法算 MACD（基于收盘价），故为独立入口
+func AnalyzeBeichi(mode Mode, high, low, close []float32, opts BeichiOptions) *BeichiResult {
+	if len(high) != len(low) || len(high) != len(close) {
+		panic("gochan: high/low/close length mismatch")
+	}
+	if len(high) == 0 {
+		panic("gochan: empty input")
+	}
+	if opts.MacdFast <= 0 || opts.MacdSlow <= 0 || opts.MacdSignal <= 0 {
+		def := DefaultBeichiOptions()
+		if opts.MacdFast <= 0 {
+			opts.MacdFast = def.MacdFast
+		}
+		if opts.MacdSlow <= 0 {
+			opts.MacdSlow = def.MacdSlow
+		}
+		if opts.MacdSignal <= 0 {
+			opts.MacdSignal = def.MacdSignal
+		}
+	}
+	if opts.AreaRatioThreshold <= 0 {
+		opts.AreaRatioThreshold = DefaultAreaRatioThreshold
+	}
+
+	base := Analyze(mode, high, low)
+	strokes := make([]Stroke, 0, len(base.Strokes))
+	for i := range base.Strokes {
+		if base.Strokes[i].Done() {
+			strokes = append(strokes, base.Strokes[i])
+		}
+	}
+	hist := macdHistSeries(close, opts.MacdFast, opts.MacdSlow, opts.MacdSignal)
+	return &BeichiResult{
+		Strokes:       strokes,
+		Trend:         detectTrendBeiChi(strokes, base.Pivots, hist, opts.AreaRatioThreshold, opts.AbsoluteArea),
+		Consolidation: detectConsolidationBeiChi(strokes, base.Pivots, hist, opts.AreaRatioThreshold, opts.AbsoluteArea),
 	}
 }
