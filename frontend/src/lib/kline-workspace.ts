@@ -146,6 +146,8 @@ export function extremePointOverlays(bars: ChartBar[], colors: { high: string; l
 
 // 缠论结构：与后端 /api/v1/quotes/kline/chan 的返回一一对应。每个点都带 K 线下标和时间，
 // 叠加层按时间锚定；价格用引擎给的值，因为包含合并后的 K 线高低不等于原始 K 线。
+// 买卖点标签由后端生成，形如 1b / 1s / 2lb / 2/3b：数字是类别，b 买、s 卖、2l 类二、2/3 二三类重合。
+// 背驰标签由前端生成：Td 顶背驰、Bd 底背驰（top / bottom divergence）。
 export type ChanAnchor = { index: number; time: string };
 export type ChanPoint = ChanAnchor & { value: number };
 export type ChanSpan = { from: ChanPoint; to: ChanPoint; up: boolean };
@@ -220,7 +222,7 @@ export function chanOverlays(result: ChanStructure | null, level: ChanLevelKey, 
 	current.beichi.forEach((beichi, index) => {
 		const time = Date.parse(beichi.time);
 		if (!Number.isFinite(time)) return;
-		overlays.push({ kind: 'marker', id: `chan-beichi-${index}`, time, value: beichi.value, label: beichi.top ? '顶背驰' : '底背驰', color: beichi.top ? colors.sell : colors.buy, side: beichi.top ? 'above' : 'below' });
+		overlays.push({ kind: 'marker', id: `chan-beichi-${index}`, time, value: beichi.value, label: beichi.top ? 'Td' : 'Bd', color: beichi.top ? colors.sell : colors.buy, side: beichi.top ? 'above' : 'below' });
 	});
 	return overlays;
 }

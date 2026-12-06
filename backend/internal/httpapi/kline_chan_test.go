@@ -166,7 +166,7 @@ func TestChanPropagatesQuotationError(t *testing.T) {
 }
 
 func TestChanSignalLabels(t *testing.T) {
-	cases := map[int]string{1: "一买", -1: "一卖", 2: "二买", -2: "二卖", 3: "三买", -3: "三卖", 22: "类二买", -22: "类二卖", 23: "二三买", -23: "二三卖", 99: ""}
+	cases := map[int]string{1: "1b", -1: "1s", 2: "2b", -2: "2s", 3: "3b", -3: "3s", 22: "2lb", -22: "2ls", 23: "2/3b", -23: "2/3s", 99: ""}
 	for kind, want := range cases {
 		if got := chanSignalLabel(kind); got != want {
 			t.Errorf("chanSignalLabel(%d)=%q，期望 %q", kind, got, want)

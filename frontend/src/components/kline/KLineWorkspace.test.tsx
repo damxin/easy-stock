@@ -39,14 +39,14 @@ const directory = [
 	{ symbol: '600519.SH', code: '600519', name: '贵州茅台' },
 	{ symbol: '000001.SZ', code: '000001', name: '平安银行' },
 ];
-// 缠论接口的固定返回：一根向上笔、一个段中枢和一个一买，都挂在缺省的段级别上；笔 / 走势级别没有结构。
+// 缠论接口的固定返回：一根向上笔、一个段中枢和一个一买（标签 1b），都挂在缺省的段级别上；笔 / 走势级别没有结构。
 const chan = {
 	bars: 3,
 	strokes: [{ from: { index: 0, time: '2026-11-18T15:00:00+08:00', value: 9 }, to: { index: 1, time: '2026-11-19T15:00:00+08:00', value: 20 }, up: true }],
 	segments: [],
 	levels: {
 		bi: { pivots: [], signals: [], beichi: [], state: 60, tip: 0 },
-		duan: { pivots: [{ from: { index: 0, time: '2026-11-18T15:00:00+08:00' }, to: { index: 2, time: '2026-11-20T15:00:00+08:00' }, high: 19, low: 12, extended: false }], signals: [{ index: 0, time: '2026-11-18T15:00:00+08:00', value: 9, kind: 1, label: '一买', edge: -1 }], beichi: [], state: 60, tip: 0 },
+		duan: { pivots: [{ from: { index: 0, time: '2026-11-18T15:00:00+08:00' }, to: { index: 2, time: '2026-11-20T15:00:00+08:00' }, high: 19, low: 12, extended: false }], signals: [{ index: 0, time: '2026-11-18T15:00:00+08:00', value: 9, kind: 1, label: '1b', edge: -1 }], beichi: [], state: 60, tip: 0 },
 		trend: { pivots: [], signals: [], beichi: [], state: 555, tip: 0 },
 	},
 };
@@ -331,11 +331,11 @@ describe('KLineWorkspace chan overlays', () => {
 		const overlays = created()!;
 		const rect = overlays.find((item) => item.name === 'easyStockRect')!;
 		expect(rect.points.map((point) => [point.dataIndex, point.value])).toEqual([[0, 19], [2, 12]]);
-		const marker = overlays.find((item) => item.extendData.label === '一买')!;
+		const marker = overlays.find((item) => item.extendData.label === '1b')!;
 		expect(marker.points[0]).toMatchObject({ dataIndex: 0, value: 9 });
 		expect(overlays.find((item) => item.name === 'easyStockPolyline')!.points.map((point) => point.dataIndex)).toEqual([0, 1]);
 		// 极值点标记仍在，缠论叠加在它后面。
-		expect(overlays.map((item) => item.extendData.label).filter(Boolean)).toEqual(['高', '低', '一买']);
+		expect(overlays.map((item) => item.extendData.label).filter(Boolean)).toEqual(['高', '低', '1b']);
 		expect(document.querySelector('.kline-foot')?.textContent).toContain('缠论：1 笔 · 0 段 · 1 个中枢 · 1 个买卖点');
 	});
 

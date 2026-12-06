@@ -110,24 +110,25 @@ func chanModeFrom(kind string) (mode gochan.PivotMode, ok bool) {
 	}
 }
 
-// chanSignalLabel 买卖点名称。数值正负决定方向：正数为买、负数为卖。
+// chanSignalLabel 买卖点标签。数值正负决定方向：正数为买（b）、负数为卖（s）。
 // 22 是类二买卖点，23 是二、三类重合（gochan.SignalBuy23 / SignalSell23）。
+// 标签用数字加方向字母而不是汉字，宽度约为原来的一半，少遮挡旁边的 K 线。
 func chanSignalLabel(kind int) string {
-	side, code := "买", kind
+	side, code := "b", kind
 	if kind < 0 {
-		side, code = "卖", -kind
+		side, code = "s", -kind
 	}
 	switch code {
 	case 1:
-		return "一" + side
+		return "1" + side
 	case 2:
-		return "二" + side
+		return "2" + side
 	case 3:
-		return "三" + side
+		return "3" + side
 	case 22:
-		return "类二" + side
+		return "2l" + side
 	case 23:
-		return "二三" + side
+		return "2/3" + side
 	}
 	return ""
 }

@@ -169,7 +169,7 @@ describe('chanOverlays', () => {
 					{ from: { index: 4, time: at(3) }, to: { index: 12, time: at(11) }, high: 13, low: 11, extended: false },
 					{ from: { index: 18, time: at(17) }, to: { index: 26, time: at(25) }, high: 16, low: 14, extended: true },
 				],
-				signals: [{ ...point(9, 8, 15), kind: -1, label: '一卖', edge: 1 }, { ...point(16, 15, 11), kind: 1, label: '一买', edge: -1 }, { ...point(19, 18, 12), kind: 3, label: '三买', edge: -1 }],
+				signals: [{ ...point(9, 8, 15), kind: -1, label: '1s', edge: 1 }, { ...point(16, 15, 11), kind: 1, label: '1b', edge: -1 }, { ...point(19, 18, 12), kind: 3, label: '3b', edge: -1 }],
 				beichi: [{ ...point(23, 22, 18), kind: 'trend', top: true, ratio: 0.6, ref: point(9, 8, 15) }, { ...point(28, 27, 13), kind: 'trend', top: false, ratio: 0.5, ref: point(16, 15, 11) }],
 				state: 60,
 				tip: 0,
@@ -200,15 +200,15 @@ describe('chanOverlays', () => {
 
 		const signals = overlays.filter((overlay) => overlay.id.startsWith('chan-signal'));
 		expect(signals.map((overlay) => overlay.kind === 'marker' && [overlay.label, overlay.side, overlay.color, overlay.value])).toEqual([
-			['一卖', 'above', '#00ff00', 15],
-			['一买', 'below', '#ff0000', 11],
-			['三买', 'below', '#ff0000', 12],
+			['1s', 'above', '#00ff00', 15],
+			['1b', 'below', '#ff0000', 11],
+			['3b', 'below', '#ff0000', 12],
 		]);
 
 		const divergences = overlays.filter((overlay) => overlay.id.startsWith('chan-beichi'));
 		expect(divergences.map((overlay) => overlay.kind === 'marker' && [overlay.label, overlay.side, overlay.color])).toEqual([
-			['顶背驰', 'above', '#00ff00'],
-			['底背驰', 'below', '#ff0000'],
+			['Td', 'above', '#00ff00'],
+			['Bd', 'below', '#ff0000'],
 		]);
 	});
 
@@ -246,7 +246,7 @@ describe('chanOverlays', () => {
 	});
 
 	it('skips a single item whose time cannot be parsed instead of drawing a broken line', () => {
-		const broken: ChanStructure = { ...structure, levels: { ...structure.levels, bi: { ...structure.levels.bi, signals: [{ ...point(9, 8, 15), kind: -1, label: '一卖', edge: 1, time: 'not a date' }] } } };
+		const broken: ChanStructure = { ...structure, levels: { ...structure.levels, bi: { ...structure.levels.bi, signals: [{ ...point(9, 8, 15), kind: -1, label: '1s', edge: 1, time: 'not a date' }] } } };
 		const overlays = chanOverlays(broken, 'bi', colors, 'candle');
 		expect(overlays.some((overlay) => overlay.id.startsWith('chan-signal'))).toBe(false);
 		expect(overlays.filter((overlay) => overlay.kind === 'rect')).toHaveLength(2);
